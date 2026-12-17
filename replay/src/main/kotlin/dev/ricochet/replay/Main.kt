@@ -9,7 +9,7 @@ import java.util.zip.ZipFile
 private fun readArchive(file:File, consume:(Event)->Unit):Boolean {
     if(file.isDirectory)return Records.read(file,emit=consume)
     return ZipFile(file).use { zip ->
-        fun scan(name:String)=zip.getInputStream(requireNotNull(zip.getEntry(name))).use{Records.scan(it,consume)}
+        fun scan(name:String)=zip.getInputStream(requireNotNull(zip.getEntry(name))).use{Records.scan(it,emit=consume)}
         val scenes=scan("scenes.bin")
         scan("events.bin") && scenes
     }

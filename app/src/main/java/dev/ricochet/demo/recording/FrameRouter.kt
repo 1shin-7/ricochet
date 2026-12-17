@@ -32,6 +32,8 @@ class FrameRouter(
     }
     private var origin=Long.MIN_VALUE
     private var previous=-1L
+    private var lastSourceNs=Long.MIN_VALUE
+    private var lastReceivedNs=0L
     private var id=0L
     private var closed=false
     private val scheduled=AtomicReference<Stamp?>()
@@ -109,11 +111,20 @@ class FrameRouter(
         input.updateTexImage()
         input.getTransformMatrix(matrix)
         val ns=input.timestamp
-        if(origin==Long.MIN_VALUE)origin=ns
+        if(previous>=0 && ns==lastSourceNs){
+            writer.accept(Event(Stamp(id,previous,ns,received),Kind.SUPERSEDED,"duplicate texture callback"))
+            return
+        }
+        val reset=previous>=0 && ns<lastSourceNs
+        if(reset)origin=ns-previous*1000-(received-lastReceivedNs).coerceAtLeast(1000)
+        else if(origin==Long.MIN_VALUE)origin=ns
+        lastSourceNs=ns
+        lastReceivedNs=received
         val elapsed=(ns-origin)/1000
         val us=maxOf(previous+1,elapsed)
         val s=Stamp(++id,us,ns,received)
         writer.accept(Event(s,Kind.CAPTURE))
+        if(reset)writer.accept(Event(s,Kind.GAP,"source clock reset"))
         if(previous>=0 && (elapsed<=previous || elapsed-previous>50_000))
             writer.accept(Event(s,Kind.GAP,"source interval ${elapsed-previous} us"))
         previous=us

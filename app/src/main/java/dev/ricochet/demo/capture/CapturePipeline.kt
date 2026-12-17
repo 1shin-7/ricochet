@@ -134,17 +134,29 @@ class CapturePipeline(
         val source=reader
         val codec=encoder
         val sink=writer
-        consumer?.stopped=true
+        val captured=consumer
+        captured?.stopped=true
         source?.setOnImageAvailableListener(null,null)
         router?.close()
         publish(null,Session.options.value)
         reader=null;router=null;encoder=null;writer=null;consumer=null
         processing.post{
             source?.close()
-            if(codec!=null || sink!=null)finalize.execute{
-                try{codec?.finish()}finally{
-                    sink?.finish()
-                    Session.revision.update{it+1}
+            if(codec!=null || sink!=null){
+                val mapsDone=maps.submit {}
+                val searchDone=searches.submit {}
+                finalize.execute{
+                    try {
+                        codec?.finish()
+                        mapsDone.get()
+                        searchDone.get()
+                        captured?.finish()
+                    }catch(e:Exception){
+                        sink?.fail(e.message ?: "录制收尾失败")
+                    }finally{
+                        sink?.finish()
+                        Session.revision.update{it+1}
+                    }
                 }
             }
         }

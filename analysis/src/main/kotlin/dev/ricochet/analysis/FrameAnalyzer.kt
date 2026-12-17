@@ -21,6 +21,7 @@ class FrameAnalyzer(
     private var scene:Scene?=null
     private var model=0L
     private var epoch=0
+    private var lastRelease=-1L
     private var mapBusy=false
     private var searchBusy=false
     private var lastProbe=-100L
@@ -52,6 +53,7 @@ class FrameAnalyzer(
         lastGood=null
         previous=null
         previousAmmo=null
+        lastRelease=-1L
         fallback=null
         drain(at)
         sink.accept(Event(at,Kind.RESET,reason))
@@ -108,7 +110,7 @@ class FrameAnalyzer(
                 searchBusy=false
                 val ray=result.getOrNull()
                 val disposition=when {
-                    token!=epoch -> "reset"
+                    token!=epoch || at.id<=lastRelease -> "reset"
                     result.isFailure -> "failed"
                     ray==null -> "no line"
                     applied.us-at.us>55_000 -> "expired"
@@ -198,7 +200,7 @@ class FrameAnalyzer(
             lastGood=null
             raw=null
             mode="released"
-            epoch++
+            lastRelease=at.id
         }
         if(body!=null && last!=null && at.us-last.stamp.us>45_000)filter.reset()
         val motion=if(body!=null && prior!=null && !changed)body.center-prior.center else null

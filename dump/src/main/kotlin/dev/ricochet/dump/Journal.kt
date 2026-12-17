@@ -146,9 +146,10 @@ class Journal(dir:File):EventSink,Closeable {
 }
 
 object Records {
-    fun scan(input:InputStream,emit:(Event)->Unit):Boolean {
+    fun scan(input:InputStream,blockLimit:Int=Int.MAX_VALUE,emit:(Event)->Unit):Boolean {
         val data=DataInputStream(BufferedInputStream(input))
-        while(true){
+        var remaining=blockLimit
+        while(remaining-- > 0){
             val first=data.read()
             if(first<0)return true
             val block=try {
@@ -169,24 +170,36 @@ object Records {
             catch(_:ZipException){return false}
             block.forEach(emit)
         }
+        return true
     }
     fun read(dir:File, fromUs:Long=0, toUs:Long=Long.MAX_VALUE, emit:(Event)->Unit):Boolean {
         val models=File(dir,"scenes.bin")
         val log=File(dir,"events.bin")
         if(!models.exists() || !log.exists())return false
-        val ok=models.inputStream().use{scan(it,emit)}
+        val ok=models.inputStream().use{scan(it,emit=emit)}
+        return readEvents(dir,fromUs,toUs,emit) && ok
+    }
+
+    internal fun readEvents(dir:File,fromUs:Long,toUs:Long,emit:(Event)->Unit):Boolean {
+        val log=File(dir,"events.bin")
+        if(!log.exists())return false
         val idx=File(dir,"timeline.idx")
         val stream=log.inputStream()
         return stream.use { file ->
-            if(fromUs>0 && idx.exists())DataInputStream(idx.inputStream().buffered()).use{input->
+            var limit=Int.MAX_VALUE
+            if((fromUs>0 || toUs!=Long.MAX_VALUE) && idx.exists())DataInputStream(idx.inputStream().buffered()).use{input->
+                var first=-1
+                var n=0
                 while(input.available()>=24){
-                    input.readLong()
+                    val start=input.readLong()
                     val end=input.readLong()
                     val offset=input.readLong()
-                    if(end>=fromUs){file.channel.position(offset);break}
+                    if(end>=fromUs && first<0){file.channel.position(offset);first=n}
+                    if(start<=toUs && first>=0)limit=n-first+1
+                    n++
                 }
             }
-            scan(file){if(it.stamp.us in fromUs..toUs)emit(it)} && ok
+            scan(file,limit){if(it.stamp.us in fromUs..toUs)emit(it)}
         }
     }
 }

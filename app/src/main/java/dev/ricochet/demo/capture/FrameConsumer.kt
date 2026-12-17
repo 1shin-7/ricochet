@@ -25,6 +25,7 @@ class FrameConsumer(
     private var encoded=0L
     private var fresh=0
     private var previous:Options?=null
+    private var last:Stamp?=null
     private var paused=false
     private var snapshot=false
     private val observer=if(writer==null) EventSink.NONE else EventSink {
@@ -34,6 +35,12 @@ class FrameConsumer(
     private val engine=FrameAnalyzer(observer,maps,search)
     @Volatile var stopped=false
 
+    // Called after the analysis handler, map and search queues have all drained.
+    fun finish() {
+        last?.let{engine.reset(it,"capture stopped")}
+        route?.takeAnalysisStamp()?.let{writer?.accept(Event(it,Kind.SUPERSEDED,"capture stopped"))}
+    }
+
     fun consume(reader:ImageReader) {
         if(stopped)return
         val image=try{reader.acquireLatestImage()}catch(_:IllegalStateException){null} ?: return
@@ -42,6 +49,7 @@ class FrameConsumer(
         val s=route?.takeAnalysisStamp() ?: if(route==null)Stamp(++count,(now-start)/1000,image.timestamp,now)
             else {image.close();writer?.fail("分析帧缺少时间戳");return}
         val options=Session.options.value
+        last=s
         try {
             if(previous!=options){
                 writer?.accept(Event(s,Kind.SETTINGS,options.toString()))

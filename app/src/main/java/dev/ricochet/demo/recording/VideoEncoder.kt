@@ -6,6 +6,7 @@ import android.view.Surface
 import dev.ricochet.analysis.*
 import dev.ricochet.demo.storage.DumpWriter
 import dev.ricochet.dump.VideoSample
+import dev.ricochet.dump.VideoCadence
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,37 +26,40 @@ class VideoEncoder private constructor(
                 info.isEncoder && if(Build.VERSION.SDK_INT>=29) info.isHardwareAccelerated
                 else !info.name.startsWith("OMX.google.") && !info.name.startsWith("c2.android.")
             }
-            for(scale in listOf(1.0,min(1.0,1080.0/min(w,h)),min(1.0,720.0/min(w,h))).distinct())
-            for(fps in listOf(requested,60,30).distinct().filter{it<=requested})
-            for(mime in listOf(MediaFormat.MIMETYPE_VIDEO_HEVC,MediaFormat.MIMETYPE_VIDEO_AVC))
-            for(info in codecs.filter{it.supportedTypes.contains(mime)}) {
-                val caps=runCatching{info.getCapabilitiesForType(mime)}.getOrNull() ?: continue
-                if(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface !in caps.colorFormats)continue
-                val vc=caps.videoCapabilities ?: continue
-                val width=(w*scale/vc.widthAlignment).roundToInt()*vc.widthAlignment
-                val height=(h*scale/vc.heightAlignment).roundToInt()*vc.heightAlignment
-                if(!vc.areSizeAndRateSupported(width,height,fps.toDouble()))continue
-                val hevc=mime==MediaFormat.MIMETYPE_VIDEO_HEVC
-                val rate=vc.bitrateRange.clamp(mbps*(if(hevc)1_000_000 else 1_500_000))
-                val format=MediaFormat.createVideoFormat(mime,width,height).apply {
-                    setInteger(MediaFormat.KEY_FRAME_RATE,fps)
-                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
-                    setInteger(MediaFormat.KEY_BIT_RATE,rate)
-                    setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                    if(caps.encoderCapabilities?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)==true)
-                        setInteger(MediaFormat.KEY_BITRATE_MODE,MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-                    if(Build.VERSION.SDK_INT>=29)setInteger(MediaFormat.KEY_MAX_B_FRAMES,0)
-                }
-                val instance=runCatching{MediaCodec.createByCodecName(info.name)}.getOrNull() ?: continue
-                var surface:Surface?=null
-                try {
-                    instance.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
-                    surface=instance.createInputSurface()
-                    instance.start()
-                    return VideoEncoder(instance,surface,Profile(width,height,fps,if(hevc)"HEVC" else "AVC",rate))
-                }catch(_:Exception){
-                    surface?.release()
-                    runCatching{instance.release()}
+            val scales=listOf(1.0,min(1.0,1080.0/min(w,h)),min(1.0,720.0/min(w,h))).distinct()
+            val rates=listOf(requested,60,30).distinct().filter{it<=requested}
+            val formats=listOf(MediaFormat.MIMETYPE_VIDEO_HEVC,MediaFormat.MIMETYPE_VIDEO_AVC)
+            val profiles=scales.flatMap{scale->rates.flatMap{rate->formats.map{Triple(scale,rate,it)}}}
+            for((scale,fps,mime) in profiles) {
+                for(info in codecs.filter{it.supportedTypes.contains(mime)}) {
+                    val caps=runCatching{info.getCapabilitiesForType(mime)}.getOrNull() ?: continue
+                    if(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface !in caps.colorFormats)continue
+                    val vc=caps.videoCapabilities ?: continue
+                    val width=(w*scale/vc.widthAlignment).roundToInt()*vc.widthAlignment
+                    val height=(h*scale/vc.heightAlignment).roundToInt()*vc.heightAlignment
+                    if(!vc.areSizeAndRateSupported(width,height,fps.toDouble()))continue
+                    val hevc=mime==MediaFormat.MIMETYPE_VIDEO_HEVC
+                    val rate=vc.bitrateRange.clamp(mbps*(if(hevc)1_000_000 else 1_500_000))
+                    val format=MediaFormat.createVideoFormat(mime,width,height).apply {
+                        setInteger(MediaFormat.KEY_FRAME_RATE,fps)
+                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
+                        setInteger(MediaFormat.KEY_BIT_RATE,rate)
+                        setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                        if(caps.encoderCapabilities?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)==true)
+                            setInteger(MediaFormat.KEY_BITRATE_MODE,MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                        if(Build.VERSION.SDK_INT>=29)setInteger(MediaFormat.KEY_MAX_B_FRAMES,0)
+                    }
+                    val instance=runCatching{MediaCodec.createByCodecName(info.name)}.getOrNull() ?: continue
+                    var surface:Surface?=null
+                    try {
+                        instance.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
+                        surface=instance.createInputSurface()
+                        instance.start()
+                        return VideoEncoder(instance,surface,Profile(width,height,fps,if(hevc)"HEVC" else "AVC",rate))
+                    }catch(_:Exception){
+                        surface?.release()
+                        runCatching{instance.release()}
+                    }
                 }
             }
             error("没有可用的硬件录屏编码器")
@@ -65,15 +69,14 @@ class VideoEncoder private constructor(
     private val submitted=ConcurrentHashMap<Long,Stamp>()
     private val ending=AtomicBoolean()
     private var worker:Thread?=null
-    private var nextUs=0L
+    private val cadence=VideoCadence(profile.fps)
     @Volatile var bytes=0L
         private set
     @Volatile var frames=0L
         private set
 
     fun submit(s:Stamp):Boolean {
-        if(ending.get() || s.us+1500<nextUs)return false
-        nextUs=max(s.us,nextUs)+1_000_000/profile.fps
+        if(ending.get() || !cadence.accept(s.us))return false
         if(submitted.size>=180)error("编码积压")
         submitted[s.us]=s
         return true

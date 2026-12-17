@@ -24,7 +24,6 @@ data class Recording(
 ) {
     val id get()=dir.name
     val active get()=id in DumpStore.open
-    fun part(index:Int)=dir.resolve("video/"+index.toString().padStart(4,'0')+".mp4")
 }
 
 class DumpStore(context:Context) {
@@ -121,6 +120,7 @@ class DumpWriter internal constructor(
     private val queue=ArrayBlockingQueue<Event>(2048)
     private val error=AtomicReference<String?>()
     private val ending=AtomicBoolean()
+    private val incomplete=AtomicReference<String?>()
     private val still=AtomicReference<Pair<Stamp,Frame>?>()
     private var snapshots=0
     @Volatile private var last=Stamp(0,0)
@@ -132,6 +132,7 @@ class DumpWriter internal constructor(
     override fun accept(event:Event) {
         if(ending.get())return
         if(event.kind==Kind.CAPTURE)last=event.stamp
+        if(event.kind==Kind.FAILURE)incomplete.compareAndSet(null,event.note)
         if(!queue.offer(event))fail("日志队列已满，首个遗漏帧 ${event.stamp.id}")
     }
     fun fail(reason:String){
@@ -150,6 +151,20 @@ class DumpWriter internal constructor(
         finally{image.recycle()}
         journal.accept(Event(at,Kind.SNAPSHOT,file.name))
     }
+    private fun thumbnail() {
+        val video=files.resolve("0000.mp4")
+        if(!video.exists())return
+        val source=android.media.MediaMetadataRetriever()
+        try {
+            source.setDataSource(video.path)
+            val frame=source.getFrameAtTime(1_000_000) ?: return
+            val small=Bitmap.createScaledBitmap(frame,160,160*frame.height/frame.width,true)
+            @Suppress("DEPRECATION")
+            dir.resolve("thumbnail.webp").outputStream().use{small.compress(Bitmap.CompressFormat.WEBP,76,it)}
+            small.recycle()
+            frame.recycle()
+        }finally{source.release()}
+    }
     private val worker=thread(name="dump-journal"){
         try {
             Journal(dir).use { journal->
@@ -167,10 +182,13 @@ class DumpWriter internal constructor(
                 writeStill(journal)
                 if(last.id==0L)fail("没有捕获视频帧")
                 error.get()?.let{journal.accept(Event(last,Kind.FAILURE,it))}
-                journal.accept(Event(last,Kind.FINISH,error.get() ?: "complete"))
+                journal.accept(Event(last,Kind.FINISH,error.get() ?: incomplete.get() ?: "complete"))
             }
         }catch(e:Exception){fail(e.message ?: "日志写入失败")}
-        finally{runCatching{finalizeManifest(last,error.get())}.onFailure{fail("清单写入失败")}}
+        finally{
+            runCatching{thumbnail()}
+            runCatching{finalizeManifest(last,error.get() ?: incomplete.get())}.onFailure{fail("清单写入失败")}
+        }
     }
     fun finish() {
         ending.set(true)

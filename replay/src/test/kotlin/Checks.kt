@@ -97,7 +97,8 @@ private fun moving(dir:File, out:File) {
         replay.register(e)
         if(e.decision?.trace!=null){paths++;check(replay.compare(e)==0.0)}
     })
-    println("tracked=$tracked/$matches changes=$changes models=$models turns=$turns shots=$shots latched=$latched paths=$paths bytes=${out.walk().sumOf{it.length()}}")
+    val logBytes=out.listFiles().orEmpty().filter{it.extension in setOf("bin","idx")}.sumOf{it.length()}
+    println("tracked=$tracked/$matches changes=$changes models=$models turns=$turns shots=$shots latched=$latched paths=$paths logBytes=$logBytes")
     check(tracked>matches*.9 && changes<12 && turns>=16)
     check(shots==12 && latched>=10 && paths>300)
     val d=checkNotNull(first)
@@ -123,8 +124,48 @@ private fun transitions(dir:File) {
     check(ends[0] in 24..31 && ends[1] in 93..102)
 }
 
+private fun missingVideoFrame(out: File) {
+    val segment=out.resolve("video").apply{mkdirs()}.resolve("0000.mp4")
+    if(!segment.exists())segment.createNewFile()
+    Journal(out).use { log ->
+        val shot=Stamp(5,3_005_000)
+        log.accept(VideoSample(Stamp(1,0),0,0).event())
+        val diagonal=Edge(V(1.0,1.0),V(10.0,10.0))
+        log.accept(Event(Stamp(1,0),Kind.MODEL,model=1,scene=Scene(12,12,listOf(diagonal))))
+        log.accept(Event(shot,Kind.SHOT))
+        log.accept(VideoSample(Stamp(8,6_008_000),0,6_008_000).event())
+        log.accept(VideoSample(Stamp(9,6_018_000),1,0).event())
+        log.accept(Event(Stamp(10,6_028_000),Kind.FINISH))
+    }
+    val t=Timeline(out)
+    check(t.closed && t.intact && t.issues==1 && t.samples.size==2)
+    val model=t.events(1L).single{it.kind==Kind.MODEL}
+    check(t.replay.scene(model)?.edges?.single()?.b==V(10.0,10.0))
+    check(t.samples[t.nearest(5)].stamp.id==8L) { "The closest picture is the later one" }
+    check(t.events(5L).single().kind==Kind.SHOT)
+    check(t.events(9L).single().stamp.us==6_018_000L)
+    check(t.events(1L).single{it.kind==Kind.MODEL}.scene==model.scene)
+    check(t.samples[t.atTime(3_005_000)].stamp.id==8L)
+    check(t.samples[t.atTime(100_000)].stamp.id==1L)
+    println("Skipped source frame, nearest picture and missing segment passed")
+}
+
+private fun jitteredVideoCadence() {
+    val cadence = VideoCadence(90)
+    val frames = (0L until 900).map { it * 1_000_000 / 90 + it % 2 * 2_000 }
+    val kept = frames.filter(cadence::accept)
+    check(kept == frames) { "90 Hz jitter retained ${kept.size} of ${frames.size}" }
+    val fast = VideoCadence(90)
+    val selected = (0L until 1200).map { it * 1_000_000 / 120 }.filter(fast::accept)
+    check(selected.size in 899..901 && selected.zipWithNext().all { (a,b) -> b-a in 8_333..16_667 })
+    check(fast.accept(30_000_000) && !fast.accept(30_000_001))
+    println("Jittered 90 Hz, 120 to 90 Hz and pause recovery passed")
+}
+
 fun main(args:Array<String>) {
+    jitteredVideoCadence()
     val output=File("build/checks").apply{mkdirs()}
+    missingVideoFrame(output.resolve("sparse").apply{mkdirs()})
     roundTrip(output.resolve("io").apply{mkdirs()})
     System.getProperty("transitions")?.let{transitions(File(it))}
     args.firstOrNull()?.let{moving(File(it),output.resolve("level185").apply{mkdirs()})}
