@@ -1,9 +1,10 @@
 package dev.ricochet.core
 
-/** A rigid translating body with local-space, prebuilt collision faces.
- *  This is an offline/core interface: the live detector has not yet been trained or
- *  validated to identify individual moving bodies. Time is monotonic milliseconds.
- */
+data class Bounds(val left:Double,val top:Double,val right:Double,val bottom:Double) {
+    fun contains(x:Double,y:Double)=x in left..right && y in top..bottom
+}
+
+/** Translation of local-space faces at monotonic observation times. */
 data class BodyPose(val timeMs:Long,val position:V)
 data class TranslatingBody(val localEdges:List<Edge>,val pose:BodyPose,val velocityPerSecond:V=V(0.0,0.0)) {
     fun edgesAt(timeMs:Long,maxPredictionMs:Long=0):List<Edge>{

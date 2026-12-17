@@ -18,16 +18,18 @@ object GridScene {
         return walls>=27&&sky>=20
     }
     /** Cheap strong-color fingerprint; unknown (glow, mortar, sprite) pixels are ignored. */
-    fun probe(f:Frame):ByteArray {
+    fun probe(f:Frame, ignore:Bounds?=null):ByteArray {
         val dx=f.width*558.0/706/NX;val left=f.width*74.0/706;val top=f.height*1242.0/1536-dx*NY
         val out=ByteArray(NX*NY*4);val offsets=doubleArrayOf(.5,.18,.82,.5,.5,.82,.18,.5)
         // Four probes in the interior of the four possible triangular faces.
         for(y in 0 until NY)for(x in 0 until NX)for(k in 0..3){
-            val c=pixel(f,left+(x+offsets[2*k])*dx,top+(y+offsets[2*k+1])*dx)
+            val u=left+(x+offsets[2*k])*dx;val v=top+(y+offsets[2*k+1])*dx
+            if(ignore?.contains(u,v)==true)continue
+            val c=pixel(f,u,v)
             out[(y*NX+x)*4+k]=if(isBrick(c))1 else if(isSky(c))2 else 0
         };return out
     }
-    fun build(f:Frame, fusion:GridFusion?=null, cache:SceneCache?=null):Scene? {
+    fun build(f:Frame, fusion:GridFusion?=null, cache:SceneCache?=null, ignore:Bounds?=null):Scene? {
         if(!matches(f))return null
         val dx=f.width*558.0/706/NX; val dy=dx
         val left=f.width*74.0/706;val bottom=f.height*1242.0/1536;val top=bottom-dy*NY
@@ -37,6 +39,7 @@ object GridScene {
         val center=V(.5,.5)
         val samples=Array(4){k->buildList{for(i in 1..11)for(j in 1..11){val u=i/13.0;val v=j/13.0;if(u+v<=.93)add(corners[k]*u+corners[(k+1)%4]*v+center*(1-u-v))}}}
         for(y in 0 until NY)for(x in 0 until NX){
+            if(ignore?.contains(left+(x+.5)*dx,top+(y+.5)*dy)==true)continue
             val scores=DoubleArray(4);var uncertain=0;var sampled=0
             for(k in 0..3){
                 for(p in samples[k]){val c=pixel(f,left+(x+p.x)*dx,top+(y+p.y)*dy)
@@ -61,7 +64,7 @@ object GridScene {
         for(y in 0 until NY)for(x in 0 until NX){val i=y*NX+x;if(repaired[i] in listOf(3,6,9,12)){
             var adjacent=false;for(oy in -1..1)for(ox in -1..1){if(ox==0&&oy==0)continue;val xx=x+ox;val yy=y+oy;if(xx !in 0 until NX||yy !in 0 until NY||repaired[yy*NX+xx]!=0)adjacent=true};if(!adjacent)repaired[i]=0
         }}
-        val stable=fusion?.update(repaired)?:repaired
+        val stable=fusion?.update(repaired,occluded)?:repaired
         cache?.get(f.width,f.height,stable)?.let{return it}
         // Unit lattice with integer coordinates: exact edge cancellation and 45-degree diagonals.
         data class P(val x:Int,val y:Int)
@@ -92,10 +95,22 @@ class GridFusion {
     private var stable:IntArray?=null
     var generation=0L;private set
     fun reset(){history.clear();stable=null;generation++}
-    fun update(cells:IntArray):IntArray {
+    fun update(cells:IntArray,occlusion:DoubleArray?=null):IntArray {
         val old=stable
         if(old==null||old.size!=cells.size||cells.indices.count{old[it]!=cells[it]}>cells.size*.09){reset();stable=cells.copyOf()}
-        history.addLast(cells.copyOf());while(history.size>5)history.removeFirst()
+        val observation=cells.copyOf()
+        val base=stable!!
+        if(occlusion!=null && base===old) {
+            // A reticle also covers tiles adjacent to its bright center.
+            for(i in cells.indices)if(cells[i]!=base[i]) {
+                val width=20
+                if((-2..2).any{dy->(-2..2).any{dx->
+                    val j=i+dy*width+dx
+                    j in cells.indices && i%width+dx in 0 until width && occlusion[j]>.06
+                }})observation[i]=base[i]
+            }
+        }
+        history.addLast(observation);while(history.size>5)history.removeFirst()
         if(history.size>=3){val result=stable!!.copyOf();for(i in cells.indices){val counts=history.groupingBy{it[i]}.eachCount();val winner=counts.maxByOrNull{it.value}!!;if(winner.value>=3)result[i]=winner.key};stable=result}
         return stable!!.copyOf()
     }
@@ -105,7 +120,8 @@ class GridFusion {
 class AimFilter {
     private var last:Ray?=null;private var lastSeen=0L
     fun reset(){last=null;lastSeen=0}
-    fun update(now:Long,raw:Ray?):Ray? {
+    fun update(now:Long,raw:Ray?,translation:V?=null):Ray? {
+        if(translation!=null)last=last?.let{it.copy(origin=it.origin+translation)}
         if(raw==null){if(now-lastSeen>110)reset();return last}
         val prev=last;val dt=(now-lastSeen).coerceIn(1,100).toDouble();lastSeen=now
         if(prev==null||(raw.origin-prev.origin).length()>65){last=raw;return raw}
@@ -138,18 +154,22 @@ class SceneGate {
     private var lastBuild=0L
     private var settle=0
     fun reset(){reference=null;previousChanges=null;lastCheck=0;lastBuild=0;settle=0}
-    fun shouldBuild(now:Long,probe:ByteArray):Boolean {
-        if(reference==null||reference!!.size!=probe.size)return true
-        if(now-lastBuild<80)return false
-        if(settle<3)return true // obtain three startup observations before locking the level
-        if(now-lastBuild>=5000)return true // bounded recovery if sparse probes miss a change
-        if(now-lastCheck<50)return false
+    var changeCount=0;private set
+    fun shouldBuild(now:Long,probe:ByteArray)=reason(now,probe)!="stable"
+    fun reason(now:Long,probe:ByteArray):String {
+        changeCount=0
+        if(reference==null||reference!!.size!=probe.size)return "initial"
+        if(now-lastBuild<80)return "stable"
+        if(settle<3)return "settling"
+        if(now-lastBuild>=5000)return "validation"
+        if(now-lastCheck<50)return "stable"
         lastCheck=now
         val base=reference!!;val changes=BooleanArray(probe.size){base[it].toInt()!=0&&probe[it].toInt()!=0&&base[it]!=probe[it]}
         val old=previousChanges;previousChanges=changes
-        val changed=old!=null&&changes.indices.count{changes[it]&&old[it]}>=4
+        if(old!=null)changeCount=changes.indices.count{changes[it]&&old[it]}
+        val changed=changeCount>=4
         if(changed)settle=0
-        return changed
+        return if(changed)"persistent changes" else "stable"
     }
     fun committed(now:Long,probe:ByteArray){reference=probe.copyOf();previousChanges=null;lastBuild=now;settle++}
 }

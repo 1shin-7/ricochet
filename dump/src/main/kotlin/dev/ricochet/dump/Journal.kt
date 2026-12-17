@@ -1,0 +1,192 @@
+package dev.ricochet.dump
+
+import dev.ricochet.analysis.*
+import dev.ricochet.core.*
+import java.io.*
+import java.util.zip.*
+
+private fun DataOutputStream.delta(value:Long) {
+    var n=(value shl 1) xor (value shr 63)
+    while(n and -128L!=0L) {
+        writeByte(n.toInt() or 128)
+        n=n ushr 7
+    }
+    writeByte(n.toInt())
+}
+private fun DataInputStream.delta():Long {
+    var n=0L
+    for(i in 0..63 step 7){
+        val b=readUnsignedByte()
+        n=n or ((b and 127).toLong() shl i)
+        if(b<128)return (n ushr 1) xor -(n and 1)
+    }
+    error("Invalid delta")
+}
+private fun DataOutputStream.point(p:V){writeDouble(p.x);writeDouble(p.y)}
+private fun DataInputStream.point()=V(readDouble(),readDouble())
+private fun DataOutputStream.ray(r:Ray?) {
+    writeBoolean(r!=null)
+    if(r!=null){point(r.origin);point(r.direction)}
+}
+private fun DataInputStream.ray()=if(readBoolean())Ray(point(),point()) else null
+
+private fun DataOutputStream.decision(d:Decision) {
+    ray(d.raw);ray(d.aim)
+    writeBoolean(d.platform!=null)
+    d.platform?.run {
+        delta(id);point(center);point(size);writeDouble(velocity);writeDouble(confidence)
+        writeDouble(low ?: Double.NaN);writeDouble(high ?: Double.NaN)
+        delta(periodMs ?: -1L);writeBoolean(reversed)
+    }
+    writeBoolean(d.trace!=null)
+    d.trace?.run {
+        writeByte(points.size)
+        points.forEach {point(it)}
+        writeByte(hits.size)
+        hits.forEach {point(it.normal)}
+        writeUTF(termination)
+    }
+    writeByte(d.limit);writeByte(d.ammo ?: -1)
+    writeBoolean(d.anchor!=null);d.anchor?.let{point(it)}
+    ray(d.coarse);delta(d.candidates.toLong());delta(d.inliers.toLong())
+    writeShort(d.style.size);write(d.style)
+}
+private fun DataInputStream.decision():Decision {
+    val raw=ray();val aim=ray()
+    val platform=if(readBoolean())Platform(delta(),point(),point(),readDouble(),readDouble(),
+        readDouble().takeIf(Double::isFinite),readDouble().takeIf(Double::isFinite),
+        delta().takeIf{it>=0},readBoolean())else null
+    val path=if(readBoolean()){
+        val points=List(readUnsignedByte()){point()}
+        val hits=List(readUnsignedByte()){Hit(points[it+1],point())}
+        Trace(points,hits,readUTF())
+    }else null
+    return Decision(raw,aim,platform,path,readUnsignedByte(),readByte().toInt().takeIf{it>=0},
+        if(readBoolean())point() else null,ray(),delta().toInt(),delta().toInt(),
+        ByteArray(readUnsignedShort()).also{readFully(it)})
+}
+
+private const val MAGIC=0x52494301
+private const val MAX_BLOCK=8*1024*1024
+private val ZERO=Stamp(0,0)
+private fun DataOutputStream.encode(e:Event,previous:Stamp) {
+    writeByte(e.kind.ordinal)
+    val s=e.stamp
+    delta(s.id-previous.id);delta(s.us-previous.us)
+    delta(s.sourceNs-previous.sourceNs);delta(s.receivedNs-previous.receivedNs)
+    delta(e.emittedNs-s.receivedNs)
+    delta(e.source-s.id);delta(e.model);delta(e.durationUs)
+    writeUTF(e.note)
+    writeBoolean(e.decision!=null)
+    e.decision?.let{decision(it)}
+    if(e.kind==Kind.MODEL) {
+        val sc=requireNotNull(e.scene)
+        writeInt(sc.width);writeInt(sc.height);writeInt(sc.edges.size)
+        sc.edges.forEach {point(it.a);point(it.b)}
+    }
+}
+private fun DataInputStream.decode(prev:Stamp):Event {
+    val kind=Kind.entries[readUnsignedByte()]
+    val s=Stamp(prev.id+delta(),prev.us+delta(),prev.sourceNs+delta(),prev.receivedNs+delta())
+    val emitted=s.receivedNs+delta()
+    val source=s.id+delta();val model=delta();val cost=delta()
+    val note=readUTF()
+    val decision=if(readBoolean())decision() else null
+    val scene=if(kind==Kind.MODEL)Scene(readInt(),readInt(),
+        List(readInt().also{require(it in 0..32768)}){Edge(point(),point())})else null
+    return Event(s,kind,note,source,model,cost,decision,scene,emitted)
+}
+
+/** Each block resets its predictors and checksum. A torn tail does not invalidate prior blocks. */
+internal class Blocks(file:File, private val index:DataOutputStream?=null):Closeable {
+    private val target=DataOutputStream(BufferedOutputStream(file.outputStream()))
+    private val raw=ByteArrayOutputStream(131072)
+    private val buffer=DataOutputStream(raw)
+    private var previous=ZERO
+    private var count=0
+    private var min=Long.MAX_VALUE
+    private var max=0L
+    private var offset=0L
+
+    fun append(e:Event) {
+        buffer.encode(e,previous)
+        previous=e.stamp
+        min=minOf(min,previous.us);max=maxOf(max,previous.us)
+        count++
+        if(max-min>=1_000_000 || raw.size()>=512*1024 || index==null)flush()
+    }
+
+    private fun flush(){
+        if(count==0)return
+        val compressed=ByteArrayOutputStream()
+        val deflater=Deflater(Deflater.BEST_SPEED)
+        try { DeflaterOutputStream(compressed,deflater).use { raw.writeTo(it) } }
+        finally { deflater.end() }
+        val bytes=compressed.toByteArray()
+        target.writeInt(MAGIC);target.writeInt(bytes.size);target.writeInt(count)
+        target.writeInt(CRC32().apply{update(bytes)}.value.toInt())
+        target.write(bytes);target.flush()
+        index?.apply{writeLong(min);writeLong(max);writeLong(offset);flush()}
+        offset+=16+bytes.size
+        count=0;previous=ZERO;min=Long.MAX_VALUE;max=0
+        raw.reset()
+    }
+    override fun close(){
+        try{flush()}finally{try{target.close()}finally{index?.close()}}
+    }
+}
+
+class Journal(dir:File):EventSink,Closeable {
+    private val events=Blocks(File(dir,"events.bin"),DataOutputStream(File(dir,"timeline.idx").outputStream()))
+    private val scenes=Blocks(File(dir,"scenes.bin"))
+    override fun accept(event:Event) {
+        if(event.kind==Kind.MODEL)scenes.append(event) else events.append(event)
+    }
+    override fun close() {try{events.close()}finally{scenes.close()}}
+}
+
+object Records {
+    fun scan(input:InputStream,emit:(Event)->Unit):Boolean {
+        val data=DataInputStream(BufferedInputStream(input))
+        while(true){
+            val first=data.read()
+            if(first<0)return true
+            val block=try {
+                val magic=(first shl 24) or (data.readUnsignedByte() shl 16) or data.readUnsignedShort()
+                require(magic==MAGIC){"Unknown dump format"}
+                val size=data.readInt()
+                val count=data.readInt()
+                val crc=data.readInt()
+                if(size !in 1..MAX_BLOCK || count !in 1..100000)return false
+                val bytes=ByteArray(size)
+                data.readFully(bytes)
+                if(CRC32().apply{update(bytes)}.value.toInt()!=crc)return false
+                DataInputStream(InflaterInputStream(bytes.inputStream())).use { stream ->
+                    var prev=ZERO
+                    List(count){stream.decode(prev).also{prev=it.stamp}}
+                }
+            }catch(_:EOFException){return false}
+            catch(_:ZipException){return false}
+            block.forEach(emit)
+        }
+    }
+    fun read(dir:File, fromUs:Long=0, toUs:Long=Long.MAX_VALUE, emit:(Event)->Unit):Boolean {
+        val models=File(dir,"scenes.bin")
+        val log=File(dir,"events.bin")
+        if(!models.exists() || !log.exists())return false
+        val ok=models.inputStream().use{scan(it,emit)}
+        val idx=File(dir,"timeline.idx")
+        val stream=log.inputStream()
+        return stream.use { file ->
+            if(fromUs>0 && idx.exists())DataInputStream(idx.inputStream().buffered()).use{input->
+                while(input.available()>=24){
+                    input.readLong()
+                    val end=input.readLong()
+                    val offset=input.readLong()
+                    if(end>=fromUs){file.channel.position(offset);break}
+                }
+            }
+            scan(file){if(it.stamp.us in fromUs..toUs)emit(it)} && ok
+        }
+    }
+}

@@ -7,3 +7,5 @@ keystore.properties
 keystore/
 *.jks
 *.keystore
+.kotlin/
+tools/grid-previews/

@@ -10,6 +10,13 @@ private fun brick(c:Int):Boolean { val r=red(c);val g=green(c);val b=blue(c);ret
 private fun yellow(c:Int):Boolean { val r=red(c);val g=green(c);val b=blue(c);return r>220 && g>188 && b<185 && r-b>65 && g-b>45 && r-g<85 }
 private fun darkGreen(c:Int):Boolean {val r=red(c);val g=green(c);val b=blue(c);return g in 45..165 && g>r*1.08 && g>b*1.22 && g-b>19}
 
+class AimEvidence {
+    var candidates=0
+    var inliers=0
+    var anchor:V?=null
+    var coarse:Ray?=null
+}
+
 object Vision {
     // One scratch buffer per analysis thread and resolution; avoid per-frame megabyte allocations.
     private class DashWorkspace(val size:Int){val mask=BooleanArray(size);val queue=IntArray(size)}
@@ -82,13 +89,15 @@ object Vision {
     fun fallbackAim(f:Frame):Ray? = houghAim(f)?.let{refineAim(f,it)}
     // Half-resolution acquisition, followed by full-resolution centerline regression.
     // The expensive global Hough fallback is scheduled independently by the host.
-    fun fastAim(f:Frame, scratch:IntArray):Ray? {
+    fun fastAim(f:Frame, scratch:IntArray, evidence:AimEvidence?=null):Ray? {
         val w=f.width/2;val h=f.height/2
         if(w<100||h<100)return dashAim(f)
         require(scratch.size>=w*h)
         for(y in 0 until h){val row=y*2*f.width;for(x in 0 until w)scratch[y*w+x]=f.pixels[row+x*2]}
-        val coarse=dashAim(Frame(w,h,scratch))?:return dashAim(f)
-        return refineAim(f,Ray(coarse.origin*2.0,coarse.direction))
+        val coarse=dashAim(Frame(w,h,scratch),evidence) ?: return dashAim(f,evidence)
+        val estimate=Ray(coarse.origin*2.0,coarse.direction)
+        evidence?.apply { anchor=anchor?.times(2.0); this.coarse=estimate }
+        return refineAim(f,estimate)
     }
     private fun refineAim(f:Frame,estimate:Ray):Ray {
         val d=estimate.direction;val o=estimate.origin
@@ -111,7 +120,7 @@ object Vision {
         val normal=V(-refined.y,refined.x)
         return Ray(o+normal*((mean-o).dot(normal)),refined)
     }
-    private fun dashAim(f:Frame):Ray? {
+    private fun dashAim(f:Frame,evidence:AimEvidence?=null):Ray? {
         data class Dash(val center:V,val axis:V,val half:Double)
         val scale=f.width/706.0;val w=f.width;val h=f.height
         val top=(h*.047).toInt();val work=dashWork.get().getOrPut(w*h){DashWorkspace(w*h)};val mask=work.mask
@@ -134,6 +143,7 @@ object Vision {
             val half=(0 until tail).maxOf{abs((V((q[it]%w).toDouble(),(q[it]/w).toDouble())-mean).dot(axis))}
             dashes.add(Dash(mean,axis,half))
         }
+        evidence?.candidates=dashes.size
         if(dashes.size<3)return null
         var best=emptyList<Dash>();var bestScore=0.0
         for(i in dashes.indices)for(j in i+1 until dashes.size){val a=dashes[i];val b=dashes[j];val delta=b.center-a.center;if(delta.length()<35*scale)continue;val d=delta.unit()
@@ -147,6 +157,7 @@ object Vision {
             val score=(inliers.size+regular)*sqrt(span)
             if(score>bestScore){bestScore=score;best=inliers}
         }
+        evidence?.inliers=best.size
         if(best.size<3)return null
         val mean=best.map{it.center}.reduce{a,b->a+b}*(1.0/best.size);var xx=0.0;var xy=0.0;var yy=0.0
         for(dash in best){val p=dash.center-mean;xx+=p.x*p.x;xy+=p.x*p.y;yy+=p.y*p.y}
@@ -160,6 +171,7 @@ object Vision {
         val group=greens.filter{abs(it.x-(key.first+.5)*cell)<cell*1.5&&abs(it.y-(key.second+.5)*cell)<cell*1.5}
         if(group.size<3)return null
         val anchor=group.reduce{a,b->a+b}*(1.0/group.size)
+        evidence?.anchor=anchor
         if(anchorScore(anchor)==0.0)return null
         val first=if((mean-anchor).dot(d)>=0)lo else hi.also{d=d*(-1.0)}
         val center=mean+d*((first.center-mean).dot(d))
