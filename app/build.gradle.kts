@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    kotlin("plugin.serialization")
 }
 
 val keystoreProperties = Properties().apply {
@@ -15,7 +16,7 @@ val keystoreProperties = Properties().apply {
 android {
     namespace = "dev.ricochet.demo"
     compileSdk = 37
-    defaultConfig { applicationId = "dev.ricochet.demo"; minSdk = 26; targetSdk = 36; versionCode = 5; versionName = "0.4.0" }
+    defaultConfig { applicationId = "dev.ricochet.demo"; minSdk = 26; targetSdk = 36; versionCode = 6; versionName = "0.4.1" }
     signingConfigs {
         if (keystoreProperties.isNotEmpty()) {
             create("release") {
@@ -38,6 +39,10 @@ android {
 }
 dependencies {
     implementation(project(":core"))
+    implementation(project(":analysis"))
+    implementation(project(":dump"))
+    implementation("androidx.navigation3:navigation3-runtime:1.2.2")
+    implementation("androidx.navigation3:navigation3-ui:1.2.2")
     implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.foundation:foundation:1.10.0")
