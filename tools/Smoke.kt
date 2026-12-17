@@ -16,6 +16,26 @@ fun main(args:Array<String>){
     for(file in args){val img=ImageIO.read(File(file));val f=Frame(img.width,img.height,img.getRGB(0,0,img.width,img.height,null,0,img.width)); val start=System.nanoTime(); val sc=Vision.scene(f);val aim=Vision.aim(f);check(sc.edges.size>10);check(aim!=null);val path=Ricochet.trace(sc,aim,5);println("${File(file).name}: ${sc.edges.size} edges, $aim, ${path.hits.size} reflections, ${path.termination}, ${(System.nanoTime()-start)/1e6} ms");check(path.points.size>1); println(path.points)
         val name=File(file).name
         when(name){"level1.jpg"->{check(aim.direction.x>.95);check(path.points[1].x in 610.0..640.0)};"level2.jpg"->{check(aim.direction.y>.99);check(path.points[1].y in 535.0..555.0)};"level3.jpg"->{check(aim.direction.y<-.9);check(path.points[1].y in 170.0..190.0)}}
+        // Screenshot-level consistency checks. Bullet tip/trail endpoints are manually annotated,
+        // not input to the vision or raycast solver, and are not proof of shot identity.
+        if(name in listOf("82676.png","82677.png","82678.png")) {
+            val theta=atan2(aim.direction.y,aim.direction.x)*180/PI
+            val expected=when(name){"82676.png"->20.72;"82677.png"->36.08;else->-57.54}
+            check(abs(theta-expected)<1.0)
+            check(aim.origin.x in 165.0..205.0)
+            when(name){
+                "82676.png"->check(abs(path.points[1].x-240)<5)
+                "82677.png"->check(abs(path.points[1].y-1242)<5)
+                "82678.png"->check(abs(path.points[1].x-240)<5)
+            }
+            if(name!="82676.png") {
+                val (tip,tail,segment)=if(name=="82677.png") Triple(v(325,691),v(180,799),5) else Triple(v(180,598),v(84,747),2)
+                val a=path.points[segment];val b=path.points[segment+1];val d=(b-a).unit();val observed=(tip-tail).unit()
+                val along=(tip-a).dot(d);val residual=abs((tip-a).cross(d));val angular=acos(d.dot(observed).coerceIn(-1.0,1.0))*180/PI
+                check(along in 0.0..(b-a).length());check(residual<12);check(angular<1.5)
+                println("  Annotated projectile consistency: segment=${segment+1}, distance=${residual} px, angle=${angular} deg")
+            }
+        }
         val g=img.createGraphics();g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,java.awt.RenderingHints.VALUE_ANTIALIAS_ON);g.stroke=java.awt.BasicStroke(1.5f);g.color=java.awt.Color(190,115,255);for(e in sc.edges)g.drawLine(e.a.x.roundToInt(),e.a.y.roundToInt(),e.b.x.roundToInt(),e.b.y.roundToInt());g.stroke=java.awt.BasicStroke(3f);g.color=java.awt.Color.CYAN;for(i in 0 until path.points.lastIndex){val a=path.points[i];val b=path.points[i+1];g.drawLine(a.x.roundToInt(),a.y.roundToInt(),b.x.roundToInt(),b.y.roundToInt())};for(h in path.hits)g.fillOval(h.point.x.roundToInt()-4,h.point.y.roundToInt()-4,8,8);g.color=java.awt.Color.WHITE;val e=path.points.last();g.drawOval(e.x.roundToInt()-7,e.y.roundToInt()-7,14,14);g.dispose();File("tools/previews").mkdirs();ImageIO.write(img,"png",File("tools/previews/${name.substringBeforeLast('.')}.png"))
     }
 }

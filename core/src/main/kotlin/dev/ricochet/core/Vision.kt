@@ -70,61 +70,54 @@ object Vision {
         for(i in 1 until p.lastIndex){val dist=if(len<1e-8)(p[i]-a).length() else abs((p[i]-a).cross(d))/len;if(dist>best){best=dist;idx=i}}
         return if(best>tol) simplify(p.subList(0,idx+1),tol).dropLast(1)+simplify(p.subList(idx,p.size),tol) else listOf(a,b)
     }
+    // Detect individual dashes rather than treating all yellow pixels as one line.
+    // The guide can extend below the playable area; bullet trails and HUD icons are not guides.
     fun aim(f:Frame):Ray? {
-        val scale=f.width/706.0
-        val points=ArrayList<V>()
+        data class Dash(val center:V,val axis:V,val half:Double)
+        val scale=f.width/706.0;val w=f.width;val h=f.height
+        val top=(h*.047).toInt();val mask=BooleanArray(w*h)
         val greens=ArrayList<V>()
-        for(y in (f.height*.047).toInt() until (f.height*.824).toInt()) {
-            for(x in 0 until f.width) {
-                val color=f.pixels[y*f.width+x]
-                if(yellow(color))points.add(V(x.toDouble(),y.toDouble()))
-                if(y%3==0&&x%3==0&&darkGreen(color))greens.add(V(x.toDouble(),y.toDouble()))
+        for(y in top until h)for(x in 0 until w){val c=f.pixels[y*w+x];val r=red(c);val g=green(c);val b=blue(c)
+            mask[y*w+x]=r>230&&g>200&&b<140&&r-b>90&&g-b>65&&r-g<75
+            if(y<h*.81&&x%3==0&&y%3==0&&darkGreen(c))greens.add(V(x.toDouble(),y.toDouble()))
+        }
+        val q=IntArray(w*h);val dashes=ArrayList<Dash>()
+        for(i in top*w until mask.size)if(mask[i]){var head=0;var tail=1;q[0]=i;mask[i]=false
+            var sx=0.0;var sy=0.0;var xx=0.0;var xy=0.0;var yy=0.0
+            while(head<tail){val j=q[head++];val x=j%w;val y=j/w;sx+=x;sy+=y;xx+=x.toDouble()*x;xy+=x.toDouble()*y;yy+=y.toDouble()*y
+                for(dy in -1..1)for(dx in -1..1){val nx=x+dx;val ny=y+dy;if(nx !in 0 until w||ny !in top until h)continue;val k=ny*w+nx;if(mask[k]){mask[k]=false;q[tail++]=k}}
             }
+            if(tail<25*scale*scale||tail>220*scale*scale)continue
+            val mean=V(sx/tail,sy/tail);val a=xx/tail-mean.x*mean.x;val b=xy/tail-mean.x*mean.y;val c=yy/tail-mean.y*mean.y
+            val angle=.5*atan2(2*b,a-c);val axis=V(cos(angle),sin(angle));val eig=hypot(a-c,2*b)
+            val major=(a+c+eig)/2;val minor=max(.1,(a+c-eig)/2)
+            if(sqrt(major/minor) !in 1.8..6.0||sqrt(major)*sqrt(12.0) !in (8*scale)..(24*scale))continue
+            val half=(0 until tail).maxOf{abs((V((q[it]%w).toDouble(),(q[it]/w).toDouble())-mean).dot(axis))}
+            dashes.add(Dash(mean,axis,half))
         }
-        if(points.size<60*scale*scale||points.size<2)return null
-
-        // Repeatable RANSAC samples keep the same screenshot stable between frames.
-        var seed=points.size
-        fun sample():V {
-            seed=1664525*seed+1013904223
-            return points[(seed ushr 1)%points.size]
+        if(dashes.size<3)return null
+        var best=emptyList<Dash>();var bestScore=0.0
+        for(i in dashes.indices)for(j in i+1 until dashes.size){val a=dashes[i];val b=dashes[j];val delta=b.center-a.center;if(delta.length()<35*scale)continue;val d=delta.unit()
+            if(abs(a.axis.dot(d))<.94||abs(b.axis.dot(d))<.94)continue
+            val inliers=dashes.filter{abs((it.center-a.center).cross(d))<3*scale&&abs(it.axis.dot(d))>.94}
+            if(inliers.size<3)continue
+            val ts=inliers.map{(it.center-a.center).dot(d)}.sorted();val span=ts.last()-ts.first()
+            // Game dashes have a regular pitch, unlike projectile glow and ammunition icons.
+            val regular=ts.zipWithNext().count{(l,r)->val gap=(r-l)/(26*scale);abs(gap-round(gap))<.16&&gap>.7}
+            if(regular<2)continue
+            val score=(inliers.size+regular)*sqrt(span)
+            if(score>bestScore){bestScore=score;best=inliers}
         }
-        var bestCount=0
-        var anchor=points.first()
-        var axis=V(1.0,0.0)
-        val tolerance=4*scale
-        repeat(160) {
-            val a=sample()
-            val delta=sample()-a
-            if(delta.length()<40*scale)return@repeat
-            val d=delta.unit()
-            val count=points.count{abs((it-a).cross(d))<=tolerance}
-            if(count>bestCount) {
-                bestCount=count
-                anchor=a
-                axis=d
-            }
-        }
-        if(bestCount<60*scale*scale)return null
-        val inliers=points.filter{abs((it-anchor).cross(axis))<=tolerance}
-        val mean=inliers.reduce{a,b->a+b}*(1.0/inliers.size)
-        var xx=0.0;var xy=0.0;var yy=0.0
-        for(p in inliers){
-            val v=p-mean
-            xx+=v.x*v.x;xy+=v.x*v.y;yy+=v.y*v.y
-        }
-        val angle=.5*atan2(2*xy,xx-yy)
-        val d=V(cos(angle),sin(angle))
-        val lo=inliers.minOf{(it-mean).dot(d)}
-        val hi=inliers.maxOf{(it-mean).dot(d)}
-        if(hi-lo<50*scale)return null
-        fun greenScore(p:V):Double {
-            val radius=f.width*.20
-            return greens.sumOf{max(0.0,1-(it-p).length()/radius)}
-        }
-        val a=greenScore(mean+d*lo)
-        val b=greenScore(mean+d*hi)
-        if(max(a,b)<2||abs(a-b)<max(a,b)*.12)return null
-        return if(a>b)Ray(mean+d*(lo-2*scale),d) else Ray(mean+d*(hi+2*scale),d*(-1.0))
+        if(best.size<3)return null
+        val mean=best.map{it.center}.reduce{a,b->a+b}*(1.0/best.size);var xx=0.0;var xy=0.0;var yy=0.0
+        for(dash in best){val p=dash.center-mean;xx+=p.x*p.x;xy+=p.x*p.y;yy+=p.y*p.y}
+        val angle=.5*atan2(2*xy,xx-yy);var d=V(cos(angle),sin(angle))
+        val lo=best.minByOrNull{(it.center-mean).dot(d)}!!;val hi=best.maxByOrNull{(it.center-mean).dot(d)}!!
+        fun greenScore(p:V):Double {val r=w*.20;return greens.sumOf{val dist=(it-p).length();if(dist<r)1-dist/r else 0.0}}
+        val ga=greenScore(lo.center);val gb=greenScore(hi.center)
+        if(max(ga,gb)<2||abs(ga-gb)<max(ga,gb)*.12)return null
+        val first=if(ga>=gb)lo else hi.also{d=d*(-1.0)}
+        val center=mean+d*((first.center-mean).dot(d))
+        return Ray(center-d*(first.half+2*scale),d)
     }
 }

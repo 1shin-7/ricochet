@@ -43,3 +43,7 @@ Run `./tools/smoke.sh` with Kotlin CLI and Java installed. `tools/smoke-results.
 - https://developer.android.com/develop/ui/compose/components/button
 - https://developer.android.com/media/grow/media-projection
 - https://developer.android.com/reference/android/view/WindowManager.LayoutParams
+
+### v0.1.1 screenshot regression
+
+The three added screenshots are in `tools/fixtures/`. Aim detection now fits repeated, similarly oriented yellow connected components at a regular pitch, including guide pixels below the playable area. This reduces contamination by projectile trails and ammo icons. The detector still estimates the muzzle from the first visible dash and uses the green scarf to resolve direction. Its thresholds are calibrated on these six screenshots, not arbitrary game artwork. `tools/smoke.sh` runs all six fixtures. The two flight screenshots additionally compare predicted segments against manually annotated projectile tips and trails; they do not establish that the currently displayed aim was the launch direction. No flight tracker, shot association, projectile radius calibration or Android device validation has been implemented in this revision.
