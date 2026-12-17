@@ -31,6 +31,9 @@ internal class PathOverlay(context:android.content.Context):View(context){
             paint.color=ink.fill;c.drawCircle(end.x.toFloat(),end.y.toFloat(),radius,paint)
         }
         c.restore()
-        if(d.sink!==EventSink.NONE)d.sink.accept(Event(d.stamp,Kind.DRAW))
+        if(d.sink!==EventSink.NONE){
+            val end=System.nanoTime()
+            d.sink.accept(Event(d.stamp,Kind.DRAW,durationUs=(end-d.stamp.receivedNs)/1000,emittedNs=end))
+        }
     }
 }

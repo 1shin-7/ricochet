@@ -12,7 +12,7 @@ class Timeline(val dir: File) {
     val replay=Replay()
     private val modelEvents=mutableMapOf<Long,MutableList<Event>>()
     private val important=setOf(Kind.SHOT,Kind.TURN,Kind.TRANSITION,Kind.MODEL,Kind.GAP,
-        Kind.FAILURE,Kind.MAP_REQUEST,Kind.JUMP,Kind.LOST,Kind.RESET,Kind.SNAPSHOT)
+        Kind.FAILURE,Kind.MAP_REQUEST,Kind.JUMP,Kind.LOST,Kind.RESET,Kind.SNAPSHOT,Kind.FIRST_HIT,Kind.CORNER)
     private var center=-1L
     private var window=emptyMap<Long,List<Event>>()
     var closed=false

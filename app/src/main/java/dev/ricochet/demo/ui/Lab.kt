@@ -114,7 +114,11 @@ private fun InteractiveFrame(bitmap:Bitmap,o:Options){
         value=null
         value=withContext(Dispatchers.Default){
             val f=bitmap.frame()
-            Sample(f,GridScene.build(f) ?: Vision.scene(f),Vision.aim(f))
+            val scene=GridScene.build(f)
+            val evidence=AimEvidence()
+            val guide=Vision.aim(f,evidence)
+            val ray=if(scene!=null && guide!=null)LaunchResolver.resolve(scene,guide,evidence.anchor) else guide
+            Sample(f,scene ?: Vision.scene(f),ray)
         }
     }
     val s=sample ?: return
@@ -144,11 +148,13 @@ private fun InteractiveFrame(bitmap:Bitmap,o:Options){
 }
 
 @Composable
-fun FrameImage(bitmap:Bitmap,scene:Scene?,trace:Trace?,style:PathStyle?,o:Options,modifier:Modifier=Modifier) {
+fun FrameImage(bitmap:Bitmap,scene:Scene?,trace:Trace?,style:PathStyle?,o:Options,
+               modifier:Modifier=Modifier,showVideo:Boolean=true) {
     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
         Box(Modifier.heightIn(max=420.dp).aspectRatio(bitmap.width.toFloat()/bitmap.height).then(modifier)){
-            Image(bitmap.asImageBitmap(),"关卡画面",Modifier.matchParentSize())
-            PathLayer(scene,trace,style,o,Modifier.matchParentSize())
+            if(showVideo)Image(bitmap.asImageBitmap(),"关卡画面",Modifier.matchParentSize())
+            else Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceContainer))
+            if(scene!=null)PathLayer(scene,trace,style,o,Modifier.matchParentSize())
         }
     }
 }

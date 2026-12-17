@@ -47,6 +47,10 @@ private val Kind.label:String get()=when(this){
     Kind.DRAW->"绘制"
     Kind.RESET->"清空追踪"
     Kind.SUPERSEDED->"跳过"
+    Kind.GRID->"格点观测"
+    Kind.LAUNCH->"发射点校正"
+    Kind.FIRST_HIT->"首撞切换"
+    Kind.CORNER->"边角判定"
     else->name
 }
 
@@ -72,7 +76,8 @@ fun Review(item:Recording,key:Route,options:Options,open:(Route)->Unit) {
 }
 
 private data class Picture(val bitmap:Bitmap,val events:List<Event>,val model:Scene?,
-                           val trace:Trace?,val style:PathStyle?,val index:Int)
+                           val trace:Trace?,val style:PathStyle?,val index:Int,
+                           val modelId:Long,val platform:Platform?)
 
 @Composable
 private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
@@ -81,7 +86,8 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
     var playing by remember{mutableStateOf(false)}
     var speed by rememberSaveable{mutableIntStateOf(1)}
     var tab by rememberSaveable{mutableIntStateOf(0)}
-    var mode by rememberSaveable{mutableIntStateOf(1)}
+    var mode by rememberSaveable{mutableIntStateOf(0)}
+    var overlayVideo by rememberSaveable(t.dir.name){mutableStateOf(false)}
     var picture by remember{mutableStateOf<Picture?>(null)}
     var failure by remember{mutableStateOf<String?>(null)}
     val rates=listOf(.25,1.0,2.0)
@@ -115,7 +121,9 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
                         }
                         val d=when(which){0->null;1->analysis?.decision;else->fresh?.decision}
                         val image=Bitmap.createBitmap(f.pixels,f.width,f.height,Bitmap.Config.ARGB_8888)
-                        val view=Picture(image,events,model,d?.trace,d?.restoreStyle(f),i)
+                        val view=Picture(image,events,model,d?.trace,fresh?.style ?: d?.restoreStyle(f),i,
+                            if(which==2)fresh?.model ?: 0L else analysis?.model ?: 0L,
+                            if(which==2)fresh?.decision?.platform else analysis?.decision?.platform)
                         if(start==0L)start=System.nanoTime()
                         val wait=((stamp.us-origin)/multiplier/1000-(System.nanoTime()-start)/1e6).toLong()
                         if(wait>0)delay(wait)
@@ -130,9 +138,17 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
     }
     val s=samples[index].stamp
     val shown=picture?.takeIf{it.index==index}
+    val events=shown?.events.orEmpty()
+    val e=events.firstOrNull{it.kind==Kind.ANALYSIS}
+    val draw=events.lastOrNull{it.kind==Kind.DRAW}
     Sheet {
         if(!t.intact || !t.closed || t.issues>0)Text("存在未封装数据或帧间隔异常",color=MaterialTheme.colorScheme.error)
-        if(shown!=null)FrameImage(shown.bitmap,shown.model,shown.trace,shown.style,o.copy(walls=tab==1))
+        if(shown!=null && mode==0)FrameImage(shown.bitmap,null,null,null,o)
+        else if(shown!=null && shown.model==null)Box(Modifier.fillMaxWidth().height(260.dp),contentAlignment=Alignment.Center){
+            Text("此帧没有可显示的场景模型")
+        }
+        else if(shown!=null)FrameImage(shown.bitmap,shown.model,shown.trace,shown.style,
+            o.copy(walls=!overlayVideo || tab==1),showVideo=overlayVideo)
         else if(failure==null)CircularProgressIndicator()
         failure?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         val duration=samples.last().stamp.us.coerceAtLeast(1)
@@ -150,21 +166,26 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
             TextButton({seek(index+1)},enabled=index<samples.lastIndex){Text("下一帧")}
             TextButton({speed=(speed+1)%rates.size}){Text("${rates[speed]}×")}
         }
-        Segments(listOf("原始","已记录","重分析"),mode){mode=it}
+        Segments(listOf("原视频","已记录","重分析"),mode){
+            if(mode!=it){playing=false;picture=null;mode=it}
+        }
+        if(mode!=0)SwitchRow("叠加到原视频",overlayVideo){overlayVideo=it}
         PrimaryTabRow(selectedTabIndex=tab){
             listOf("轨迹","场景","事件").forEachIndexed{i,name->Tab(tab==i,{tab=i},text={Text(name)})}
         }
-        val events=shown?.events.orEmpty()
-        val e=events.firstOrNull{it.kind==Kind.ANALYSIS}
         when(tab) {
             0->{
-                val end=shown?.trace?.points?.lastOrNull()
-                Text(if(end==null)"此帧无预测" else "落点  ${end.x.roundToInt()}, ${end.y.roundToInt()}    ·    ${shown.trace.hits.size} 次反射")
+                val trace=if(mode==0)e?.decision?.trace else shown?.trace
+                val end=trace?.points?.lastOrNull()
+                Text(if(end==null)"此帧无预测" else "落点  ${end.x.roundToInt()}, ${end.y.roundToInt()}    ·    ${trace.hits.size} 次反射")
+                if(draw!=null && draw.stamp.receivedNs>0)Text("接收到绘制  %.2f ms".format(
+                    (draw.emittedNs-draw.stamp.receivedNs)/1e6))
                 if(e?.decision?.trace!=null)Text("求解重放最大偏差  ${t.replay.compare(e)} px")
             }
             1->{
-                Text("模型 ${e?.model ?: 0}    ·    ${shown?.model?.edges?.size ?: 0} 条碰撞边")
-                e?.decision?.platform?.let{p->Text("平台 #${p.id}    x ${p.center.x.roundToInt()}    ${p.velocity.roundToInt()} px/s")}
+                val edges=if(mode==0)e?.let{t.rendered(it)}?.edges else shown?.model?.edges
+                Text("模型 ${shown?.modelId ?: 0}    ·    ${edges?.size ?: 0} 条碰撞边")
+                shown?.platform?.let{p->Text("平台 #${p.id}    x ${p.center.x.roundToInt()}    ${p.velocity.roundToInt()} px/s")}
             }
             else->{
                 TextButton({playing=false;open(Route(Page.Event,t.dir.name,s.id))}){Text("查看本帧 ${events.size} 个事件")}
@@ -202,7 +223,7 @@ private fun Highlights(t:Timeline,select:(Long)->Unit){
     val items=remember(filter,t){t.highlights.filter{when(filter){
         1->it.kind==Kind.SHOT
         2->it.kind in setOf(Kind.MODEL,Kind.MAP_REQUEST,Kind.TRANSITION)
-        3->it.kind in setOf(Kind.FAILURE,Kind.GAP,Kind.LOST,Kind.JUMP)
+        3->it.kind in setOf(Kind.FAILURE,Kind.GAP,Kind.LOST,Kind.JUMP,Kind.FIRST_HIT,Kind.CORNER)
         else->true
     }}}
     LazyColumn(Modifier.heightIn(max=340.dp),verticalArrangement=Arrangement.spacedBy(ListItemDefaults.SegmentedGap)){
@@ -223,13 +244,13 @@ private fun EventDetail(t:Timeline,id:Long,open:(Route)->Unit) {
         if(sample?.id!=id)item{Text("此源帧没有对应的视频画面")}
         itemsIndexed(log){_,e->
             Panel {
-                Text(e.kind.label+"   "+e.note,style=MaterialTheme.typography.titleMedium)
+                Text(e.kind.label,style=MaterialTheme.typography.titleMedium)
                 Text("帧 ${e.stamp.id} · ${e.stamp.us} µs · 耗时 ${e.durationUs} µs")
                 if(e.kind==Kind.ENCODED) Text("片段 ${e.model} · PTS ${e.source} µs")
                 else if(e.source!=id && e.source>0)
                     TextButton({open(Route(Page.Event,t.dir.name,e.source))}){Text("来源帧 #${e.source}")}
                 SelectionContainer {
-                    Text("sourceNs=${e.stamp.sourceNs}\nreceivedNs=${e.stamp.receivedNs}\nemittedNs=${e.emittedNs}\nmodel=${e.model}\n"+
+                    Text("sourceNs=${e.stamp.sourceNs}\nreceivedNs=${e.stamp.receivedNs}\nemittedNs=${e.emittedNs}\nmodel=${e.model}\n${e.note}\n"+
                         (e.decision?.toString() ?: e.scene?.toString().orEmpty()),fontFamily=FontFamily.Monospace,
                         style=MaterialTheme.typography.bodySmall,modifier=Modifier.heightIn(max=280.dp).verticalScroll(rememberScrollState()))
                 }
