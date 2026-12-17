@@ -1,24 +1,45 @@
-# Ricochet 0.4.0 — cached scenes and low-latency tracking
+# Ricochet 0.4.1
 
-Screen-only Android ricochet preview with Material 3 Expressive, transparent touch-through overlay, and Kotlin core. No game-memory access or input injection.
+Android 屏幕瞄准辅助工具，使用画面中的引导线、碰撞边和移动平台估计镜面反射路径。悬浮层可透传触摸，空心圆标出反射点，实心圆标出落点。计算不使用重力、阻力、游戏内存或输入注入。
 
-## Changes from 0.3.0
+## 采集
 
-- Bulk RGBA reads and reusable pixel, mask and queue buffers. The capture/aim, map reconstruction and expensive Hough fallback run on separate threads, with latest-only rendering and bounded fallback freshness. Normal guide detection searches at half resolution and refines the line in a narrow strip at full capture resolution. Full-resolution dash detection is retained if coarse detection fails.
-- Static scene caching: three startup scene observations, then cheap strong-color probes every 50 ms. Two persistent observations of at least four changed probes trigger rebuilding and another settling cycle. A full validation is performed at least every 5 s when active. Existing five-sample grid fusion remains in use. Exact tile signatures and viewport dimensions index a bounded eight-entry geometry cache. Cache is session-local; it is not a library of hard-coded game levels.
-- Ideal reflection on axis-aligned and diagonal lattice faces uses exact sign changes and coordinate swaps, without stepping the origin by an epsilon. Full-resolution line fitting and a shorter angular deadband reduce input quantization. No gravity, air drag, energy loss or random spread. Exact vertex behavior remains a heuristic; a small input or boundary error can still change the hit sequence near a corner.
-- Adaptive high-contrast foreground samples local background off the line. Light/dark foreground uses an opposite-color outline. Small hollow bounce markers and a larger filled terminal marker; game aim guide stays visible. Adaptive foreground is configurable, with cyan as the fixed-color option. The dashboard displays fresh tracking Hz, not display refresh rate.
-- `MovingGeometry.kt` introduces reusable local-space translating shapes, timestamped pose samples, velocity estimation and bounded extrapolation. This is an offline-tested core interface, not a live moving-platform detector. The present overlay only traces instantaneous grid geometry; moving bodies between grid points may be misrepresented. Automatic object identification, path endpoints, motion period, time-of-impact and release-time suggestions are not implemented.
+在助手页授权悬浮窗，按需开启「创建录屏转储」，启动助手并通过系统的屏幕捕获授权。录制默认关闭。选择单应用共享时，画面应保持全屏且与设备比例一致。选择整个屏幕时，通知、悬浮层和其他应用也可能进入录屏。助手页面可见时分析暂停，录制会继续。可从助手页或通知停止捕获。
 
-## Build
+一次授权使用一个虚拟显示。仅分析时直接采集缩放画面。录制时，OpenGL ES 将同一源纹理送往硬件编码器和分析用的 ImageReader。分析忙时跳过中间帧并记下原因。开关录制和画面尺寸变化会重接输出，已开启的转储会结尾封装，继续录制时建立新记录。
 
-Android Studio, JDK 17, Gradle 8.13, Android SDK 36. `gradle :app:assembleDebug`. APK output: `app/build/outputs/apk/debug/app-debug.apk` when successful. No Android SDK/Gradle was available here; Android compilation and device latency are not verified.
+录制质量默认目标为原始尺寸、90 fps、HEVC 6 Mbps，无音频。目标帧率可选 30、60、90 或 120 fps。按编码器能力依次尝试 HEVC 和 AVC、较低帧率、较小尺寸。AVC 目标码率是 HEVC 的 1.5 倍。6 Mbps 约为每分钟 45 MB，实际取决于画面和编码器。主页分列捕获、分析追踪和编码速率。编码器声明的目标帧率不代表实际交付帧率。
 
-## Tests
+转储保存在应用私有目录 `files/dumps/<id>/`，默认预留 512 MiB。空间不足、日志队列溢出或编码失败会结束录制并显示原因，助手尝试继续分析。历史记录可搜索、左滑或通过更多菜单重命名、导出 ZIP 和确认删除。导出包包含屏幕内容与设备型号，分享前应检查隐私信息。
 
-- `./tools/grid-regression.sh`: 35/42 prior images recognized, including some frames with no visible aim; 360 synthetic raycast directions, 36 synthetic visual directions (reference and hybrid fast/fallback), both diagonal orientations and circular wrapping passed.
-- `./tools/performance.sh`: on the same 42 old images, reference 35 guides, fast route 30, all five missed reference guides recoverable by the separate fallback. JVM sample timings: reference median 4.15 ms/p95 7.84 ms; fast route median 1.66 ms/p95 5.33 ms. Scene probe median 0.35 ms, full geometry median 8.76 ms. 64 consecutive ideal diagonal reflections, foreground contrast, 80 unchanged probes, persistent scene change detection, exact geometry-cache reuse, and synthetic translating body extrapolation passed. These timings omit Android capture, scheduling, display, thermal throttling and asynchronous fallback latency.
-- `./tools/video-regression.sh`: previously annotated 82687.mp4 eight projectile points: mean 2.879 px, max 7.577 px in 706x1536 coordinates; unchanged from 0.3.0 within numerical tolerance. Not independent holdout validation.
-- 82713.mp4: sampled frames showed the screen-share consent dialog rather than usable game footage. No new on-device latency or collision accuracy measurement was possible from it.
+## 回放和诊断
 
-Detailed logs: `tools/*-v04.txt`. The compact source archive includes the three built-in screenshot assets and test scripts. Extra screenshot/video fixtures are separate (compatible with 0.3.0 test fixtures). Extract extra fixtures into the project directory. The game-specific normalized grid calibration assumes the same full-screen viewport and brick lattice. No claim of verified 60 FPS, perfect accuracy, or moving-body support.
+从转储详情进入回放。按帧、时间或事件定位，可查看原始画面、当时的预测及当前算法重分析。已记录模式使用当时的模型、输入、求解结果和前景色。求解重放使用日志中的双精度几何数据。视频逐帧重分析受有损编码、解码缩放、丢帧和原始异步调度影响，结果可能不同。单次跳转重分析预读最多约半秒的历史，完整序列对比从详情页进入重新分析。缺少编码画面的事件仍可按源帧号查询。
+
+每个转储的 `manifest.json` 含版本、设备、配置和封装状态。`video/0000.mp4` 等片段从关键帧开始，到约十秒后的下一关键帧轮换，片段内 PTS 从零计时。未完成封装的 `.part` 保留在导出目录中，播放器只读取已封装片段。
+
+`events.bin` 记录源帧号、相对微秒、源时间戳、接收及事件产生时间、分析耗时和来源帧号。`ENCODED` 将帧号映射到片段和 PTS。场景探测、建图、回退检测、瞄准拟合、平台折返、开火锁存、转场、碰撞、渲染和异常共用此时间线。`scenes.bin` 按模型版本保存静态边。`timeline.idx` 索引时间窗。日志按块差分、压缩并校验 CRC，尾块截断时能读取前面的完整块。瞄准丢失或落点突变最多额外保存两张分析分辨率的无损 PNG。
+
+## 模块与构建
+
+`core` 提供几何、视觉和缓存。`analysis` 负责帧间状态、异步请求、转场和移动平台，通过 PlatformDetector、BodySolver 和 EventSink 接入检测、求解和事件输出。`dump` 提供日志读写、时间索引和数值重放。三者只依赖 JVM。`app` 连接 Android 捕获、录制、存储、解码及 Navigation 3 界面。`replay` 是独立 JVM 工具和回归入口。
+
+使用 JDK 17 或更新的兼容 JDK，Android SDK 37，项目自带 Gradle 9.9.0 Wrapper 与 AGP 9.5.1。最低 Android API 26。仅在本地存在 `keystore.properties` 时自动签署 Release。
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:assembleRelease :app:lintDebug :replay:check :replay:installDist
+.\replay\build\install\replay\bin\replay.bat session.zip
+.\replay\build\install\replay\bin\replay.bat session.zip 28 frames
+```
+
+命令行可读取目录或 ZIP，逐条核验轨迹。第二个参数选定源帧，第三个参数指定输出目录，取图需要 PATH 中的 FFmpeg。日志损坏、会话未正常结束、记录了异常间隔或求解不一致时返回非零状态。
+
+额外视频回归使用按帧号排序的 JPG。移动平台样本从第一段录屏的 2.5 秒起取 36.65 秒，以 20 Hz 缩放到 706 × 1536。转场样本从第二段录屏开始取 41.3 秒，以 10 Hz 缩放到 354 × 770。将两组图片分别放入以下目录后运行。
+
+```powershell
+.\gradlew.bat :replay:check -Pframes=build/level185 -Ptransitions=build/transitions
+```
+
+## 适用范围
+
+网格和转场特征依赖游戏的画面比例与色彩。当前移动检测覆盖人物脚下水平往返的四格平台，可跟踪左右端点、速度和周期。反射按当前平台位置计算。任意移动门、飞行途中的动态碰撞和松手时机建议仍未覆盖。顶点附近的微小方向误差可能改变后续碰撞序列。
