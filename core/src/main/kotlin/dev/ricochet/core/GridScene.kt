@@ -1,0 +1,107 @@
+package dev.ricochet.core
+
+import kotlin.math.*
+import java.util.ArrayDeque
+
+/** Grid calibration for the observed portrait game. No per-level geometry is hard-coded. */
+object GridScene {
+    private const val NX=20
+    private const val NY=42
+    private fun isBrick(c:Int):Boolean {val r=c ushr 16 and 255;val g=c ushr 8 and 255;val b=c and 255;return r in 100..210&&g in 40..155&&b in 10..90&&r-g in 38..115&&r-b>65&&(g-b).toDouble()/(r-b) in .22.. .51}
+    private fun isSky(c:Int):Boolean {val r=c ushr 16 and 255;val g=c ushr 8 and 255;val b=c and 255;return b>135&&b>r+12&&b>g+3}
+    private fun pixel(f:Frame,x:Double,y:Double)=f.pixels[y.roundToInt().coerceIn(0,f.height-1)*f.width+x.roundToInt().coerceIn(0,f.width-1)]
+    fun matches(f:Frame):Boolean {
+        if(f.height.toDouble()/f.width !in 2.05..2.30)return false
+        var walls=0;var sky=0
+        for(i in 0..19){val y=f.height*(.08+i*.036);for(x in listOf(.032,.96))if(isBrick(pixel(f,f.width*x,y)))walls++}
+        for(j in 0..13)for(i in 0..9)if(isSky(pixel(f,f.width*(.16+i*.075),f.height*(.13+j*.048))))sky++
+        return walls>=27&&sky>=20
+    }
+    fun build(f:Frame, fusion:GridFusion?=null):Scene? {
+        if(!matches(f))return null
+        val dx=f.width*558.0/706/NX; val dy=f.height*1171.8/1536/NY
+        val left=f.width*74.0/706;val bottom=f.height*1242.0/1536;val top=bottom-dy*NY
+        val patterns=intArrayOf(0,15,3,6,12,9)
+        val cells=IntArray(NX*NY);val occluded=DoubleArray(cells.size)
+        val corners=arrayOf(V(0.0,0.0),V(1.0,0.0),V(1.0,1.0),V(0.0,1.0))
+        val center=V(.5,.5)
+        for(y in 0 until NY)for(x in 0 until NX){
+            val scores=DoubleArray(4);var uncertain=0;var sampled=0
+            for(k in 0..3){val a=corners[k];val b=corners[(k+1)%4]
+                for(i in 1..11)for(j in 1..11){val u=i/13.0;val v=j/13.0;if(u+v>.93)continue
+                    val p=a*u+b*v+center*(1-u-v);val c=pixel(f,left+(x+p.x)*dx,top+(y+p.y)*dy)
+                    val r=c ushr 16 and 255;val g=c ushr 8 and 255;val b=c and 255
+                    val glow=r>170&&g>105&&r-b>65&&b<155&&!isBrick(c)
+                    sampled++;if(glow)uncertain++
+                    scores[k]+=if(isBrick(c))1.0 else if(isSky(c))-1.6 else if(glow)0.0 else -.50
+                }
+            }
+            // Fit only admissible grid shapes. Small orange sprite details are not solid cells.
+            occluded[y*NX+x]=uncertain.toDouble()/sampled
+            cells[y*NX+x]=patterns.maxByOrNull{pat->scores.indices.sumOf{k->if(pat and (1 shl k)!=0)scores[k]-1.2 else -scores[k]}}!!
+        }
+        // Repair guide/reticle occlusions only when both opposite neighbors agree.
+        val repaired=cells.copyOf()
+        for(y in 1 until NY-1)for(x in 0 until NX){val i=y*NX+x;if(occluded[i]>.16){
+            val v1=cells[i-NX];val v2=cells[i+NX];val h1=if(x>0)cells[i-1] else -1;val h2=if(x<NX-1)cells[i+1] else -1
+            if(v1==v2&&(v1==0||v1==15))repaired[i]=v1
+            else if(h1==h2&&(h1==0||h1==15))repaired[i]=h1
+        }}
+        // Isolated partial tiles are commonly character pixels; retain legitimate full single bricks.
+        for(y in 0 until NY)for(x in 0 until NX){val i=y*NX+x;if(repaired[i] in listOf(3,6,9,12)){
+            var adjacent=false;for(oy in -1..1)for(ox in -1..1){if(ox==0&&oy==0)continue;val xx=x+ox;val yy=y+oy;if(xx !in 0 until NX||yy !in 0 until NY||repaired[yy*NX+xx]!=0)adjacent=true};if(!adjacent)repaired[i]=0
+        }}
+        val stable=fusion?.update(repaired)?:repaired
+        // Unit lattice with integer coordinates: exact edge cancellation and 45-degree diagonals.
+        data class P(val x:Int,val y:Int)
+        val edgeSet=LinkedHashSet<Pair<P,P>>()
+        fun add(a:P,b:P){if(!edgeSet.remove(b to a))edgeSet.add(a to b)}
+        for(y in 0 until NY)for(x in 0 until NX){val p=stable[y*NX+x];val c=P(x*2+1,y*2+1);val a=arrayOf(P(x*2,y*2),P(x*2+2,y*2),P(x*2+2,y*2+2),P(x*2,y*2+2))
+            // Free-space oriented clockwise; solid is outside (right after reversing).
+            for(k in 0..3)if(p and (1 shl k)==0){add(a[(k+1)%4],a[k]);add(a[k],c);add(c,a[(k+1)%4])}
+        }
+        // Merge consecutive edges only if the supporting direction is identical.
+        val links=edgeSet.groupBy{it.first};val incoming=edgeSet.groupBy{it.second}
+        fun direction(e:Pair<P,P>)=P((e.second.x-e.first.x).sign,(e.second.y-e.first.y).sign)
+        val used=HashSet<Pair<P,P>>();val merged=ArrayList<Pair<P,P>>()
+        fun emit(e:Pair<P,P>){if(!used.add(e))return;var end=e.second;val dir=direction(e)
+            while(true){val next=links[end]?.singleOrNull()?:break;if(incoming[end]?.size!=1||direction(next)!=dir||!used.add(next))break;end=next.second}
+            merged.add(e.first to end)
+        }
+        for(e in edgeSet){val prev=incoming[e.first]?.singleOrNull();if(prev==null||links[e.first]?.size!=1||direction(prev)!=direction(e))emit(e)}
+        edgeSet.forEach(::emit)
+        fun world(p:P)=V(left+p.x*.5*dx,top+p.y*.5*dy)
+        return Scene(f.width,f.height,merged.map{Edge(world(it.first),world(it.second))})
+    }
+}
+
+class GridFusion {
+    private val history=ArrayDeque<IntArray>()
+    private var stable:IntArray?=null
+    var generation=0L;private set
+    fun reset(){history.clear();stable=null;generation++}
+    fun update(cells:IntArray):IntArray {
+        val old=stable
+        if(old==null||old.size!=cells.size||cells.indices.count{old[it]!=cells[it]}>cells.size*.09){reset();stable=cells.copyOf()}
+        history.addLast(cells.copyOf());while(history.size>5)history.removeFirst()
+        if(history.size>=3){val result=stable!!.copyOf();for(i in cells.indices){val counts=history.groupingBy{it[i]}.eachCount();val winner=counts.maxByOrNull{it.value}!!;if(winner.value>=3)result[i]=winner.key};stable=result}
+        return stable!!.copyOf()
+    }
+}
+
+/** Circular filter: deadband for stationary aim, fast response for deliberate rotation. */
+class AimFilter {
+    private var last:Ray?=null;private var lastSeen=0L
+    fun reset(){last=null;lastSeen=0}
+    fun update(now:Long,raw:Ray?):Ray? {
+        if(raw==null){if(now-lastSeen>110)reset();return last}
+        val prev=last;val dt=(now-lastSeen).coerceIn(1,100).toDouble();lastSeen=now
+        if(prev==null||(raw.origin-prev.origin).length()>65){last=raw;return raw}
+        val angle=atan2(prev.direction.cross(raw.direction),prev.direction.dot(raw.direction))
+        val alpha=when {abs(angle)>.12->1.0;abs(angle)>.025->.8;else->1-exp(-dt/55)}
+        val d=if(abs(angle)<.0026)prev.direction else {val t=atan2(prev.direction.y,prev.direction.x)+angle*alpha;V(cos(t),sin(t))}
+        // Smooth perpendicular movement only; origin can slide along a single ray without changing its path.
+        val n=V(-d.y,d.x);val offset=(raw.origin-prev.origin).dot(n);val p=raw.origin-n*(offset*(1-alpha))
+        last=Ray(p,d);return last
+    }
+}

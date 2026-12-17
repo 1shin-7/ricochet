@@ -74,13 +74,14 @@ object Vision {
     }
     // Detect individual dashes rather than treating all yellow pixels as one line.
     // The guide can extend below the playable area; bullet trails and HUD icons are not guides.
-    fun aim(f:Frame):Ray? {
+    fun aim(f:Frame):Ray? = dashAim(f) ?: houghAim(f)
+    private fun dashAim(f:Frame):Ray? {
         data class Dash(val center:V,val axis:V,val half:Double)
         val scale=f.width/706.0;val w=f.width;val h=f.height
         val top=(h*.047).toInt();val mask=BooleanArray(w*h)
         val greens=ArrayList<V>()
         for(y in top until h)for(x in 0 until w){val c=f.pixels[y*w+x];val r=red(c);val g=green(c);val b=blue(c)
-            mask[y*w+x]=r>230&&g>200&&b<140&&r-b>90&&g-b>65&&r-g<75
+            mask[y*w+x]=r>165&&g>195&&b<140&&r-b>85&&g-b>85&&r-g<75&&g-r<80
             if(y<h*.81&&x%3==0&&y%3==0&&darkGreen(c))greens.add(V(x.toDouble(),y.toDouble()))
         }
         val q=IntArray(w*h);val dashes=ArrayList<Dash>()
@@ -115,11 +116,55 @@ object Vision {
         for(dash in best){val p=dash.center-mean;xx+=p.x*p.x;xy+=p.x*p.y;yy+=p.y*p.y}
         val angle=.5*atan2(2*xy,xx-yy);var d=V(cos(angle),sin(angle))
         val lo=best.minByOrNull{(it.center-mean).dot(d)}!!;val hi=best.maxByOrNull{(it.center-mean).dot(d)}!!
-        fun greenScore(p:V):Double {val r=w*.20;return greens.sumOf{val dist=(it-p).length();if(dist<r)1-dist/r else 0.0}}
-        val ga=greenScore(lo.center);val gb=greenScore(hi.center)
-        if(max(ga,gb)<2||abs(ga-gb)<max(ga,gb)*.12)return null
-        val first=if(ga>=gb)lo else hi.also{d=d*(-1.0)}
+        // Locate the green player cloak as a dense cluster; resolve direction by projection from player to dash chain.
+        val bins=HashMap<Pair<Int,Int>,Int>();val cell=24*scale
+        for(p in greens){val key=(p.x/cell).toInt() to (p.y/cell).toInt();bins[key]=(bins[key]?:0)+1}
+        fun anchorScore(p:V):Double {val perp=abs((p-mean).cross(d));val t=(p-mean).dot(d);val l=(lo.center-mean).dot(d);val h=(hi.center-mean).dot(d);val near=min(abs(t-l),abs(t-h));return if(perp<95*scale&&near<115*scale) 1.0/(1+perp/(25*scale)+near/(50*scale)) else 0.0}
+        val key=bins.keys.maxByOrNull{k->val p=V((k.first+.5)*cell,(k.second+.5)*cell);val density=(-1..1).sumOf{dx->(-1..1).sumOf{dy->bins[k.first+dx to k.second+dy]?:0}};density*anchorScore(p)}?:return null
+        val group=greens.filter{abs(it.x-(key.first+.5)*cell)<cell*1.5&&abs(it.y-(key.second+.5)*cell)<cell*1.5}
+        if(group.size<4)return null
+        val anchor=group.reduce{a,b->a+b}*(1.0/group.size)
+        if(anchorScore(anchor)==0.0)return null
+        val first=if((mean-anchor).dot(d)>=0)lo else hi.also{d=d*(-1.0)}
         val center=mean+d*((first.center-mean).dot(d))
         return Ray(center-d*(first.half+2*scale),d)
     }
+    private fun houghAim(f:Frame):Ray? {
+        val scale=f.width/706.0; val step=max(1,(2*scale).roundToInt()); val points=ArrayList<V>();val greens=ArrayList<V>()
+        for(y in (f.height*.047).toInt() until (f.height*.925).toInt() step step)for(x in 0 until f.width step step){
+            val c=f.pixels[y*f.width+x];val r=red(c);val g=green(c);val b=blue(c)
+            if(r>145&&g>195&&b<175&&g-b>75&&r-b>55&&g-r<95)points.add(V(x/scale,y/scale))
+            if(y<f.height*.81&&darkGreen(c))greens.add(V(x/scale,y/scale))
+        }
+        if(points.size<25||points.size>15000||greens.size<10)return null
+        val bins=HashMap<Pair<Int,Int>,Int>();for(p in greens){val k=(p.x/20).toInt() to (p.y/20).toInt();bins[k]=(bins[k]?:0)+1}
+        val anchors=bins.entries.sortedByDescending{it.value}.take(10).map{V((it.key.first+.5)*20,(it.key.second+.5)*20)}
+        data class Candidate(val d:V,val n:V,val offset:Double,val score:Double)
+        var best:Candidate?=null;val size=2000;val hist=IntArray(size*2)
+        for(deg in 0 until 180){val a=deg*PI/180;val d=V(cos(a),sin(a));val n=V(-d.y,d.x);hist.fill(0)
+            for(p in points){val k=(p.dot(n)/2).roundToInt()+size;if(k in hist.indices)hist[k]++}
+            for(anchor in anchors){val mid=(anchor.dot(n)/2).roundToInt()+size;for(k in (mid-35).coerceAtLeast(2)..(mid+35).coerceAtMost(hist.lastIndex-2)){
+                val score=(hist[k-1]+hist[k]+hist[k+1]).toDouble()/(1+abs(k-mid)*.012)
+                if(score>(best?.score?:0.0))best=Candidate(d,n,(k-size)*2.0,score)
+            }}
+        }
+        val c=best?:return null;if(c.score<22)return null
+        val inliers=points.filter{abs(it.dot(c.n)-c.offset)<4.5};if(inliers.size<25)return null
+        val mean=inliers.reduce{a,b->a+b}*(1.0/inliers.size);var xx=0.0;var xy=0.0;var yy=0.0
+        for(p in inliers){val v=p-mean;xx+=v.x*v.x;xy+=v.x*v.y;yy+=v.y*v.y}
+        val a=.5*atan2(2*xy,xx-yy);var d=V(cos(a),sin(a));val t=inliers.map{(it-mean).dot(d)}.sorted();if(t.last()-t.first()<55)return null
+        // Require distinct yellow runs with periodic gaps (reject continuous bullet trails).
+        val runs=ArrayList<Pair<Double,Double>>();var start=t.first();var end=start
+        for(v in t.drop(1)){if(v-end>4.5){runs.add(start to end);start=v};end=v};runs.add(start to end)
+        val good=runs.filter{it.second-it.first in 5.0..25.0};if(good.size<3)return null
+        val centers=good.map{(it.first+it.second)/2};if(centers.zipWithNext().count{(l,r)->val gap=(r-l)/26;abs(gap-round(gap))<.24&&gap>.7}<2)return null
+        val low=mean+d*t.first();val high=mean+d*t.last();val anchor=anchors.minByOrNull{min((it-low).length(),(it-high).length())}?:return null
+        if(abs((anchor-mean).cross(d))>90)return null
+        if((anchor-low).length()>(anchor-high).length())d=d*(-1.0)
+        val first=if((low-mean).dot(d)<(high-mean).dot(d))low else high
+        // If near-muzzle dashes were occluded, estimate the origin on the fitted ray near the player.
+        val along=(first-anchor).dot(d);val origin=if(along>115)mean+d*((anchor-mean).dot(d)+38)else first-d*2.0
+        return Ray(origin*scale,d)
+    }
+
 }

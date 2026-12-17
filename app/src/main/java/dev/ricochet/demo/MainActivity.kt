@@ -54,7 +54,8 @@ class MainActivity:ComponentActivity(){
     }
     private fun requestCapture(){val m=getSystemService(MediaProjectionManager::class.java);val i=if(Build.VERSION.SDK_INT>=34)m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())else m.createScreenCaptureIntent();captureRequest.launch(i)}
     private fun startCapture(){if(!Settings.canDrawOverlays(this)){overlayRequest.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")));return};if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)else requestCapture()}
-    override fun onResume(){super.onResume();permission=Settings.canDrawOverlays(this)}
+    override fun onResume(){super.onResume();Session.dashboardVisible=true;permission=Settings.canDrawOverlays(this)}
+    override fun onPause(){Session.dashboardVisible=false;super.onPause()}
     override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);enableEdgeToEdge();Session.load(this);permission=Settings.canDrawOverlays(this)
         setContent { RicochetTheme { val o by Session.options.collectAsState();val live by Session.state.collectAsState();Dashboard(o,live,permission,{Session.save(this,it)},{startCapture()},{stopService(Intent(this,CaptureService::class.java))}) } }
     }
@@ -105,7 +106,7 @@ private data class Sample(val image:android.graphics.Bitmap,val scene:Scene,val 
     var sample by remember{mutableStateOf<Sample?>(null)}
     var angle by remember{mutableFloatStateOf(0f)}
     var origin by remember{mutableStateOf<V?>(null)}
-    LaunchedEffect(selected){sample=null;origin=null;val s=withContext(Dispatchers.Default){val b=context.assets.open("level${selected+1}.jpg").use{BitmapFactory.decodeStream(it)};val f=b.frame();Sample(b,Vision.scene(f),Vision.aim(f))};angle=s.ray?.direction?.let{atan2(it.y,it.x).toFloat()}?:0f;origin=s.ray?.origin;sample=s}
+    LaunchedEffect(selected){sample=null;origin=null;val s=withContext(Dispatchers.Default){val b=context.assets.open("level${selected+1}.jpg").use{BitmapFactory.decodeStream(it)};val f=b.frame();Sample(b,GridScene.build(f)?:Vision.scene(f),Vision.aim(f))};angle=s.ray?.direction?.let{atan2(it.y,it.x).toFloat()}?:0f;origin=s.ray?.origin;sample=s}
     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
         Text("Trajectory lab",style=t.titleLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) { (0..2).forEach { i-> SegmentedButton(selected=selected==i,onClick={select(i)},shape=SegmentedButtonDefaults.itemShape(i,3)){Text("Level ${i+1}")} } }
