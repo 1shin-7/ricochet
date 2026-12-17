@@ -17,6 +17,12 @@ data class Hit(val point: V,val normal: V)
 data class Trace(val points: List<V>,val hits: List<Hit>,val termination: String)
 data class Scene(val width: Int,val height: Int,val edges: List<Edge>)
 
+/** Distance along the current segment. Absorbing contacts have no reflecting normal. */
+data class Contact(val distance:Double,val normal:V?,val target:Int=-1)
+fun interface FlightField {
+    fun nearest(origin:V,direction:V,travelled:Double,limit:Double):Contact?
+}
+
 object Ricochet {
     // Lattice normals have exact reflection permutations. Preserve components across
     // repeated diagonal bounces instead of re-normalizing after each reflection.
@@ -26,7 +32,8 @@ object Ricochet {
         abs(abs(n.x)-abs(n.y))<1e-12 -> if(n.x*n.y>0) V(-d.y,-d.x) else V(d.y,d.x)
         else -> (d-n*(2*d.dot(n))).unit()
     }
-    fun trace(scene: Scene, ray: Ray, reflections: Int, range: Double = hypot(scene.width.toDouble(),scene.height.toDouble())*20): Trace {
+    fun trace(scene: Scene, ray: Ray, reflections: Int, range: Double = hypot(scene.width.toDouble(),scene.height.toDouble())*20,
+              field:FlightField?=null): Trace {
         var o=ray.origin; var d=ray.direction.unit(); var left=range.coerceAtLeast(0.0)
         val points=mutableListOf(o); val hits=mutableListOf<Hit>()
         if(d.length()<.5) return Trace(points,hits,"invalid direction")
@@ -43,6 +50,17 @@ object Ricochet {
                 if(d.dot(n)>= -1e-9) continue
                 if(t<best-1e-4){best=t; normals.clear(); normals.add(n)}
                 else if(abs(t-best)<=1e-4) normals.add(n)
+            }
+            val contact=field?.nearest(o,d,range-left,min(best,left))
+            if(contact!=null && contact.distance>eps && contact.distance<best-eps && contact.distance<=left){
+                val normal=contact.normal
+                if(normal==null){
+                    points.add(o+d*contact.distance)
+                    return Trace(points,hits,"target ${contact.target}")
+                }
+                best=contact.distance
+                normals.clear()
+                normals.add(normal)
             }
             if(!best.isFinite() || best>left) {
                 // Clip rays that escape the captured scene; do not reflect at image boundaries.

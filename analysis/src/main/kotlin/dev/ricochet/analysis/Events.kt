@@ -7,14 +7,16 @@ data class Stamp(val id:Long,val us:Long,val sourceNs:Long=0,val receivedNs:Long
 data class Decision(
     val raw:Ray?, val aim:Ray?, val platform:Platform?, val trace:Trace?,
     val limit:Int, val ammo:Int?, val anchor:V?, val coarse:Ray?,
-    val candidates:Int, val inliers:Int, val style:ByteArray=byteArrayOf()
+    val candidates:Int, val inliers:Int, val style:ByteArray=byteArrayOf(),
+    val companionBody:Platform?=null, val targets:List<Target> = emptyList(),
+    val suggestion:Suggestion?=null, val timed:Boolean=false
 )
 
 enum class Kind {
     CAPTURE, ENCODED, SEGMENT, GAP, RESET, PROBE, MAP_REQUEST, MAP_RESULT, MODEL,
     FALLBACK_REQUEST, FALLBACK_RESULT, ANALYSIS, SHOT, TURN, PUBLISH, SUPERSEDED,
     DRAW, SETTINGS, FAILURE, FINISH, SNAPSHOT, JUMP, LOST, TRANSITION,
-    GRID, LAUNCH, FIRST_HIT, CORNER
+    GRID, LAUNCH, FIRST_HIT, CORNER, ADVICE
 }
 
 data class Event(

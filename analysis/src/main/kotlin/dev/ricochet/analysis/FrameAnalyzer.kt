@@ -10,8 +10,13 @@ class FrameAnalyzer(
     private val maps: Executor = Executor { it.run() },
     private val search: Executor = Executor { it.run() },
     private val tracker: PlatformTracker = PlatformTracker(),
-    private val solver: BodySolver = Instantaneous
+    private val solver: BodySolver? = null,
+    private val enemies:TargetDetector = StandingEnemies,
+    advice:Executor = Executor { it.run() }, advisor:Advisor=WindowAdvisor
 ) {
+    private val guidance=Guidance(advice,advisor,sink)
+    private val rival=PlatformTracker(idBase=1_000_000L)
+    private var previousRival:Platform?=null
     private val pending=ConcurrentLinkedQueue<(Stamp)->Unit>()
     private val cache=SceneCache()
     private var fusion=GridFusion()
@@ -52,6 +57,9 @@ class FrameAnalyzer(
         filter.reset()
         corners.reset()
         tracker.reset()
+        rival.reset()
+        guidance.clear()
+        previousRival=null
         lastGood=null
         previous=null
         previousAmmo=null
@@ -61,7 +69,7 @@ class FrameAnalyzer(
         sink.accept(Event(at,Kind.RESET,reason))
     }
 
-    private fun requestMap(f:Frame, at:Stamp, mask:Bounds?, probe:ByteArray, reason:String) {
+    private fun requestMap(f:Frame, at:Stamp, mask:Bounds?, second:Bounds?, probe:ByteArray, reason:String) {
         val token=epoch
         val state=fusion
         val subset=if(reason=="resample")gate.resample() else null
@@ -77,7 +85,7 @@ class FrameAnalyzer(
             var pendingTiles=intArrayOf()
             var details:String?=null
             val result=runCatching {
-                GridScene.build(input,state,cache,mask,subset){ report ->
+                GridScene.build(input,state,cache,mask,subset,second){ report ->
                     pendingTiles=report.pending
                     if(sink!==EventSink.NONE)details=report.describe()
                 }
@@ -135,7 +143,7 @@ class FrameAnalyzer(
         }
     }
 
-    fun analyze(f:Frame,at:Stamp,limit:Int,adaptive:Boolean=true):Prediction? {
+    fun analyze(f:Frame,at:Stamp,limit:Int,adaptive:Boolean=true,policy:AimPolicy?=null):Prediction? {
         val started=System.nanoTime()
         drain(at)
         val now=at.us/1000
@@ -157,9 +165,18 @@ class FrameAnalyzer(
         }
         visible=true
         val body=tracker.observe(f,now)
+        val detected=enemies.find(f)
+        val other=rival.accept(f,now,EnemyStrip.locate(f,detected))
+        val targets=if(other==null)detected else detected.map{target->
+            if(kotlin.math.abs(target.center.x-other.center.x)<other.size.x*.4 &&
+                other.center.y-target.center.y in other.size.y*1.6..other.size.y*3.7)
+                target.copy(velocity=V(other.velocity,other.vy)) else target
+        }
         val prior=previous
-        val changed=body?.id!=prior?.id
+        val changed=body?.id!=prior?.id || other?.id!=previousRival?.id
+        previousRival=other
         if(changed) {
+            guidance.clear()
             filter.reset()
             corners.reset()
             lastGood=null
@@ -169,14 +186,17 @@ class FrameAnalyzer(
             gate=SceneGate()
             scene=null
         }
-        if(body?.reversed==true)sink.accept(Event(at,Kind.TURN,"horizontal"))
+        if(body?.reversed==true || other?.reversed==true){
+            guidance.clear()
+            sink.accept(Event(at,Kind.TURN,"player=${body?.center} enemy=${other?.center}"))
+        }
         previous=body
         if(!mapBusy && (scene==null || now-lastProbe>=50)){
             lastProbe=now
-            val probe=GridScene.probe(f,body?.mask)
+            val probe=GridScene.probe(f,body?.mask,other?.mask)
             val reason=if(scene==null)"initial" else gate.reason(now,probe)
             sink.accept(Event(at,Kind.PROBE,"${probe.contentHashCode()} ${gate.changeCount} $reason"))
-            if(reason!="stable")requestMap(f,at,body?.mask,probe,reason)
+            if(reason!="stable")requestMap(f,at,body?.mask,other?.mask,probe,reason)
         }
         drain(at)
         if(scratch.size!=f.width/2*(f.height/2))scratch=IntArray(f.width/2*(f.height/2))
@@ -229,9 +249,15 @@ class FrameAnalyzer(
         val launch=if(current!=null && guide!=null)LaunchResolver.resolve(current,guide,evidence.anchor) else guide
         if(sink!==EventSink.NONE && guide!=null && launch!=guide)
             sink.accept(Event(at,Kind.LAUNCH,"guide=${guide.origin} origin=${launch?.origin} anchor=${evidence.anchor}",source,model))
+        val timed=solver==null && (targets.isNotEmpty() || other!=null || body!=null)
         val selected=if(current!=null && launch!=null && current.edges.size>=4){
-            val candidate=solver.solve(current,body,launch,limit)
-            if(body==null)corners.choose(current,launch,candidate,at.us,limit) else Selection(launch,candidate)
+            val field=if(timed)Flight(current,body,other,targets) else null
+            fun solve(ray:Ray)=field?.solve(ray,limit) ?: (solver ?: Instantaneous).solve(current,body,ray,limit)
+            val candidate=solve(launch)
+            if(body==null && other==null){
+                val choice=corners.choose(current,launch,candidate,at.us,limit)
+                if(choice.held)choice.copy(trace=solve(choice.ray)) else choice
+            }else Selection(launch,candidate)
         }else {corners.reset();null}
         if(selected?.held==true && last!=null){
             mode="corner hold"
@@ -247,8 +273,13 @@ class FrameAnalyzer(
             (before.normal!=after.normal || (before.point-after.point).length()>f.width*.04))
             sink.accept(Event(at,Kind.FIRST_HIT,"from=$before to=$after",last.stamp.id,model))
         val style=path?.let{Foreground.style(f,it,adaptive)}
+        val pivot=evidence.anchor
+        val request=if(policy!=null && current!=null && aim!=null && pivot!=null && raw!=null && ammo!=0)
+            AimRequest(current,aimPivot(aim,pivot),body,other,targets,limit,policy) else null
+        val suggestion=guidance.update(at,model,request)
         val decision=Decision(raw,aim,body,path,limit,ammo,evidence.anchor,evidence.coarse,
-            evidence.candidates,evidence.inliers,if(sink===EventSink.NONE)byteArrayOf() else style?.pack() ?: byteArrayOf())
+            evidence.candidates,evidence.inliers,if(sink===EventSink.NONE)byteArrayOf() else style?.pack() ?: byteArrayOf(),
+            other,targets,suggestion,timed)
         val event=Event(at,Kind.ANALYSIS,mode,source,if(current!=null)model else 0,
             (System.nanoTime()-started)/1000,decision)
         sink.accept(event)

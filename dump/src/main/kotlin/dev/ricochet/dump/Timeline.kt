@@ -83,7 +83,6 @@ class Timeline(val dir: File) {
 
     fun rendered(event:Event):Scene? {
         val map=replay.scene(event) ?: return null
-        val body=event.decision?.platform ?: return map
-        return map.copy(edges=map.edges+body.edges())
+        return event.decision?.renderScene(map) ?: map
     }
 }

@@ -30,14 +30,18 @@ private fun DataOutputStream.ray(r:Ray?) {
 }
 private fun DataInputStream.ray()=if(readBoolean())Ray(point(),point()) else null
 
-private fun DataOutputStream.decision(d:Decision) {
-    ray(d.raw);ray(d.aim)
-    writeBoolean(d.platform!=null)
-    d.platform?.run {
+private fun DataOutputStream.body(body:Platform?) {
+    writeBoolean(body!=null)
+    body?.run {
         delta(id);point(center);point(size);writeDouble(velocity);writeDouble(confidence)
         writeDouble(low ?: Double.NaN);writeDouble(high ?: Double.NaN)
         delta(periodMs ?: -1L);writeBoolean(reversed)
+        writeDouble(vy);writeDouble(lowY ?: Double.NaN);writeDouble(highY ?: Double.NaN);delta(periodY ?: -1)
     }
+}
+private fun DataOutputStream.decision(d:Decision) {
+    ray(d.raw);ray(d.aim)
+    body(d.platform)
     writeBoolean(d.trace!=null)
     d.trace?.run {
         writeByte(points.size)
@@ -50,23 +54,43 @@ private fun DataOutputStream.decision(d:Decision) {
     writeBoolean(d.anchor!=null);d.anchor?.let{point(it)}
     ray(d.coarse);delta(d.candidates.toLong());delta(d.inliers.toLong())
     writeShort(d.style.size);write(d.style)
+    body(d.companionBody)
+    writeBoolean(d.timed)
+    delta(d.targets.size.toLong())
+    for(t in d.targets){point(t.center);writeDouble(t.radius);point(t.velocity)}
+    ray(d.suggestion?.ray)
+    d.suggestion?.run{point(target);writeDouble(span);writeByte(bounces);writeByte(policy.ordinal)}
 }
-private fun DataInputStream.decision():Decision {
-    val raw=ray();val aim=ray()
-    val platform=if(readBoolean())Platform(delta(),point(),point(),readDouble(),readDouble(),
+private fun DataInputStream.body(extended:Boolean):Platform? {
+    if(!readBoolean())return null
+    val p=Platform(delta(),point(),point(),readDouble(),readDouble(),
         readDouble().takeIf(Double::isFinite),readDouble().takeIf(Double::isFinite),
-        delta().takeIf{it>=0},readBoolean())else null
+        delta().takeIf{it>=0},readBoolean())
+    if(!extended)return p
+    return p.copy(vy=readDouble(),lowY=readDouble().takeIf(Double::isFinite),
+        highY=readDouble().takeIf(Double::isFinite),periodY=delta().takeIf{it>=0})
+}
+private fun DataInputStream.decision(extended:Boolean):Decision {
+    val raw=ray();val aim=ray()
+    val platform=body(extended)
     val path=if(readBoolean()){
         val points=List(readUnsignedByte()){point()}
         val hits=List(readUnsignedByte()){Hit(points[it+1],point())}
         Trace(points,hits,readUTF())
     }else null
-    return Decision(raw,aim,platform,path,readUnsignedByte(),readByte().toInt().takeIf{it>=0},
+    val base=Decision(raw,aim,platform,path,readUnsignedByte(),readByte().toInt().takeIf{it>=0},
         if(readBoolean())point() else null,ray(),delta().toInt(),delta().toInt(),
         ByteArray(readUnsignedShort()).also{readFully(it)})
+    if(!extended)return base
+    val other=body(true)
+    val timed=readBoolean()
+    val targets=List(delta().also{require(it in 0..256)}.toInt()){Target(point(),readDouble(),point())}
+    val advice=ray()?.let{Suggestion(it,point(),readDouble(),readUnsignedByte(),AimPolicy.entries[readUnsignedByte()])}
+    return base.copy(companionBody=other,timed=timed,targets=targets,suggestion=advice)
 }
 
-private const val MAGIC=0x52494301
+private const val LEGACY=0x52494301
+private const val MAGIC=0x52494302
 private const val MAX_BLOCK=8*1024*1024
 private val ZERO=Stamp(0,0)
 private fun DataOutputStream.encode(e:Event,previous:Stamp) {
@@ -85,13 +109,13 @@ private fun DataOutputStream.encode(e:Event,previous:Stamp) {
         sc.edges.forEach {point(it.a);point(it.b)}
     }
 }
-private fun DataInputStream.decode(prev:Stamp):Event {
+private fun DataInputStream.decode(prev:Stamp,extended:Boolean):Event {
     val kind=Kind.entries[readUnsignedByte()]
     val s=Stamp(prev.id+delta(),prev.us+delta(),prev.sourceNs+delta(),prev.receivedNs+delta())
     val emitted=s.receivedNs+delta()
     val source=s.id+delta();val model=delta();val cost=delta()
     val note=readUTF()
-    val decision=if(readBoolean())decision() else null
+    val decision=if(readBoolean())decision(extended) else null
     val scene=if(kind==Kind.MODEL)Scene(readInt(),readInt(),
         List(readInt().also{require(it in 0..32768)}){Edge(point(),point())})else null
     return Event(s,kind,note,source,model,cost,decision,scene,emitted)
@@ -154,7 +178,7 @@ object Records {
             if(first<0)return true
             val block=try {
                 val magic=(first shl 24) or (data.readUnsignedByte() shl 16) or data.readUnsignedShort()
-                require(magic==MAGIC){"Unknown dump format"}
+                require(magic==MAGIC || magic==LEGACY){"Unknown dump format"}
                 val size=data.readInt()
                 val count=data.readInt()
                 val crc=data.readInt()
@@ -164,7 +188,7 @@ object Records {
                 if(CRC32().apply{update(bytes)}.value.toInt()!=crc)return false
                 DataInputStream(InflaterInputStream(bytes.inputStream())).use { stream ->
                     var prev=ZERO
-                    List(count){stream.decode(prev).also{prev=it.stamp}}
+                    List(count){stream.decode(prev,magic==MAGIC).also{prev=it.stamp}}
                 }
             }catch(_:EOFException){return false}
             catch(_:ZipException){return false}

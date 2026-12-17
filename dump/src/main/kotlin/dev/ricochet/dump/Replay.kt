@@ -11,7 +11,8 @@ class Replay(private val solver:BodySolver=Instantaneous) {
         val d=e.decision ?: return null
         val sc=models[e.model] ?: return null
         val ray=d.aim ?: return null
-        return solver.solve(sc,d.platform,ray,d.limit)
+        return if(d.timed)Flight(sc,d.platform,d.companionBody,d.targets).solve(ray,d.limit)
+            else solver.solve(sc,d.platform,ray,d.limit)
     }
     fun compare(e:Event):Double? {
         val original=e.decision?.trace ?: return null

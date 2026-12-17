@@ -97,7 +97,7 @@ class DumpStore(context:Context) {
         check(dir.resolve("video").mkdirs())
         val now=System.currentTimeMillis()
         val title=java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss",java.util.Locale.ROOT).format(java.util.Date(now))
-        val meta=JSONObject().put("schema",1).put("version",version).put("algorithm","grid-motion-2")
+        val meta=JSONObject().put("schema",2).put("version",version).put("algorithm","grid-motion-3")
             .put("overlayMayBePresent",true)
             .put("created",now).put("title",title).put("status","recording")
             .put("format",format).put("options",settings).put("audio",false)
