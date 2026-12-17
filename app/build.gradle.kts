@@ -2,7 +2,7 @@ plugins { id("com.android.application"); kotlin("android"); id("org.jetbrains.ko
 android {
     namespace = "dev.ricochet.demo"
     compileSdk = 36
-    defaultConfig { applicationId = "dev.ricochet.demo"; minSdk = 26; targetSdk = 36; versionCode = 4; versionName = "0.3.0" }
+    defaultConfig { applicationId = "dev.ricochet.demo"; minSdk = 26; targetSdk = 36; versionCode = 5; versionName = "0.4.0" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

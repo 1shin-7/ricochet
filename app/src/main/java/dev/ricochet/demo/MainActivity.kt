@@ -92,21 +92,21 @@ class MainActivity:ComponentActivity(){
         Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             Text(if(live.running)"Assistant active" else "Ready to aim",style=t.headlineMedium,color=c.onPrimaryContainer,fontWeight=FontWeight.SemiBold)
             Text(if(live.running)live.message else if(!permission)"Overlay permission required" else live.message,style=t.bodyMedium,color=c.onPrimaryContainer)
-            if(live.running)Row(horizontalArrangement=Arrangement.spacedBy(24.dp)){Column{Text("${live.edges}",style=t.headlineSmall);Text("Collision edges",style=t.labelMedium)};Column{Text("${live.reflections}",style=t.headlineSmall);Text("Reflections",style=t.labelMedium)}}
+            if(live.running)Row(horizontalArrangement=Arrangement.spacedBy(24.dp)){Column{Text("${live.edges}",style=t.headlineSmall);Text("Collision edges",style=t.labelMedium)};Column{Text("${live.reflections}",style=t.headlineSmall);Text("Reflections",style=t.labelMedium)};Column{Text("${live.trackingHz.roundToInt()}",style=t.headlineSmall);Text("Tracking Hz",style=t.labelMedium)}}
             if(live.running)FilledTonalButton(onClick=stop,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),shapes=ButtonDefaults.shapes()){Text("Stop assistant")}
             else Button(onClick=start,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),shapes=ButtonDefaults.shapes()){Text(if(permission)"Start assistant" else "Allow overlay",style=t.titleMedium)}
         }
     }
 }
 
-private data class Sample(val image:android.graphics.Bitmap,val scene:Scene,val ray:Ray?)
+private data class Sample(val image:android.graphics.Bitmap,val scene:Scene,val ray:Ray?,val frame:Frame)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun PreviewPanel(o:Options,selected:Int,select:(Int)->Unit){
     val context=LocalContext.current;val t=MaterialTheme.typography;val c=MaterialTheme.colorScheme
     var sample by remember{mutableStateOf<Sample?>(null)}
     var angle by remember{mutableFloatStateOf(0f)}
     var origin by remember{mutableStateOf<V?>(null)}
-    LaunchedEffect(selected){sample=null;origin=null;val s=withContext(Dispatchers.Default){val b=context.assets.open("level${selected+1}.jpg").use{BitmapFactory.decodeStream(it)};val f=b.frame();Sample(b,GridScene.build(f)?:Vision.scene(f),Vision.aim(f))};angle=s.ray?.direction?.let{atan2(it.y,it.x).toFloat()}?:0f;origin=s.ray?.origin;sample=s}
+    LaunchedEffect(selected){sample=null;origin=null;val s=withContext(Dispatchers.Default){val b=context.assets.open("level${selected+1}.jpg").use{BitmapFactory.decodeStream(it)};val f=b.frame();Sample(b,GridScene.build(f)?:Vision.scene(f),Vision.aim(f),f)};angle=s.ray?.direction?.let{atan2(it.y,it.x).toFloat()}?:0f;origin=s.ray?.origin;sample=s}
     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
         Text("Trajectory lab",style=t.titleLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) { (0..2).forEach { i-> SegmentedButton(selected=selected==i,onClick={select(i)},shape=SegmentedButtonDefaults.itemShape(i,3)){Text("Level ${i+1}")} } }
@@ -114,15 +114,16 @@ private data class Sample(val image:android.graphics.Bitmap,val scene:Scene,val 
         if(s==null){Box(Modifier.fillMaxWidth().height(280.dp),contentAlignment=Alignment.Center){CircularProgressIndicator()}}else{
             val p=origin?:V(s.scene.width*.5,s.scene.height*.32)
             val trace=remember(s,p,angle,o.reflections){Ricochet.trace(s.scene,Ray(p,V(cos(angle.toDouble()),sin(angle.toDouble()))),o.reflections)}
+            val style=remember(s,trace,o.adaptive){Foreground.style(s.frame,trace,o.adaptive)}
             Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
                 Box(Modifier.widthIn(max=340.dp).fillMaxWidth().aspectRatio(s.image.width.toFloat()/s.image.height).clip(MaterialTheme.shapes.large).background(c.surfaceContainerHigh)){
                     Image(s.image.asImageBitmap(),"Level ${selected+1} screenshot",Modifier.matchParentSize(),contentScale=ContentScale.FillBounds)
                     Canvas(Modifier.matchParentSize().semantics{contentDescription="Trajectory preview; adjust direction with the angle slider"}.pointerInput(s,p){detectTapGestures{pos->angle=atan2(pos.y/size.height*s.scene.height-p.y,pos.x/size.width*s.scene.width-p.x).toFloat()}}.pointerInput(s,p){detectDragGestures(onDragStart={pos->angle=atan2(pos.y/size.height*s.scene.height-p.y,pos.x/size.width*s.scene.width-p.x).toFloat()}){change,_->change.consume();angle=atan2(change.position.y/size.height*s.scene.height-p.y,change.position.x/size.width*s.scene.width-p.x).toFloat()}}){
                         fun at(v:V)=Offset((v.x/s.scene.width*size.width).toFloat(),(v.y/s.scene.height*size.height).toFloat())
                         if(o.walls)for(e in s.scene.edges)drawLine(Color(0xFFB99AFF),at(e.a),at(e.b),1.dp.toPx())
-                        for(i in 0 until trace.points.lastIndex)drawLine(Color(0xFF28EFF1).copy(alpha=o.opacity),at(trace.points[i]),at(trace.points[i+1]),o.width.dp.toPx(),StrokeCap.Round)
-                        if(o.nodes)trace.hits.forEach{drawCircle(Color(0xFF28EFF1),3.dp.toPx(),at(it.point))}
-                        drawCircle(Color.White,5.dp.toPx(),at(trace.points.last()),style=Stroke(1.5.dp.toPx()))
+                        for(seg in style.segments){drawLine(Color(seg.ink.outline).copy(alpha=o.opacity),at(seg.a),at(seg.b),(o.width+2.4f).dp.toPx(),StrokeCap.Round);drawLine(Color(seg.ink.fill).copy(alpha=o.opacity),at(seg.a),at(seg.b),o.width.dp.toPx(),StrokeCap.Round)}
+                        if(o.nodes)trace.hits.forEachIndexed{i,h->drawCircle(Color(style.nodes[i].outline),3.8.dp.toPx(),at(h.point),style=Stroke(1.5.dp.toPx()));drawCircle(Color(style.nodes[i].fill),2.7.dp.toPx(),at(h.point),style=Stroke(1.dp.toPx()))}
+                        drawCircle(Color(style.end.outline),7.dp.toPx(),at(trace.points.last()));drawCircle(Color(style.end.fill),5.dp.toPx(),at(trace.points.last()))
                         drawCircle(Color.White,3.dp.toPx(),at(p))
                     }
                 }
@@ -147,6 +148,7 @@ private data class Sample(val image:android.graphics.Bitmap,val scene:Scene,val 
             HorizontalDivider(color=c.outlineVariant)
             Toggle("Collision outlines",o.walls){update(o.copy(walls=it))}
             Toggle("Reflection points",o.nodes){update(o.copy(nodes=it))}
+            Toggle("Adaptive foreground",o.adaptive){update(o.copy(adaptive=it))}
         }}
         TextButton(onClick={update(Options())}){Text("Restore defaults")}
     }

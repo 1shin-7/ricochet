@@ -11,6 +11,10 @@ private fun yellow(c:Int):Boolean { val r=red(c);val g=green(c);val b=blue(c);re
 private fun darkGreen(c:Int):Boolean {val r=red(c);val g=green(c);val b=blue(c);return g in 45..165 && g>r*1.08 && g>b*1.22 && g-b>19}
 
 object Vision {
+    // One scratch buffer per analysis thread and resolution; avoid per-frame megabyte allocations.
+    private class DashWorkspace(val size:Int){val mask=BooleanArray(size);val queue=IntArray(size)}
+    private val dashWork=ThreadLocal.withInitial{HashMap<Int,DashWorkspace>()}
+
     // Downsample, fill decorative mortar, trace oriented grid edges, simplify to real wall segments.
     fun scene(f:Frame, fusion:SceneFusion?=null):Scene {
         val step=max(2,(f.width/176.0).roundToInt()); val w=(f.width+step-1)/step;val h=(f.height+step-1)/step
@@ -75,26 +79,58 @@ object Vision {
     // Detect individual dashes rather than treating all yellow pixels as one line.
     // The guide can extend below the playable area; bullet trails and HUD icons are not guides.
     fun aim(f:Frame):Ray? = dashAim(f) ?: houghAim(f)
+    fun fallbackAim(f:Frame):Ray? = houghAim(f)?.let{refineAim(f,it)}
+    // Half-resolution acquisition, followed by full-resolution centerline regression.
+    // The expensive global Hough fallback is scheduled independently by the host.
+    fun fastAim(f:Frame, scratch:IntArray):Ray? {
+        val w=f.width/2;val h=f.height/2
+        if(w<100||h<100)return dashAim(f)
+        require(scratch.size>=w*h)
+        for(y in 0 until h){val row=y*2*f.width;for(x in 0 until w)scratch[y*w+x]=f.pixels[row+x*2]}
+        val coarse=dashAim(Frame(w,h,scratch))?:return dashAim(f)
+        return refineAim(f,Ray(coarse.origin*2.0,coarse.direction))
+    }
+    private fun refineAim(f:Frame,estimate:Ray):Ray {
+        val d=estimate.direction;val o=estimate.origin
+        val n=V(-d.y,d.x);val scale=f.width/706.0;val r=ceil(5*scale).toInt().coerceAtLeast(3)
+        var count=0;var sx=0.0;var sy=0.0;var xx=0.0;var xy=0.0;var yy=0.0
+        // Scan a narrow strip in native resolution, one image row or column at a time.
+        fun sample(x:Int,y:Int){if(x !in 0 until f.width||y !in (f.height*.047).toInt() until f.height)return
+            val c=f.pixels[y*f.width+x];val rr=red(c);val g=green(c);val b=blue(c)
+            if(rr<=165||g<=195||b>=140||rr-b<=85||g-b<=85||rr-g>=75||g-rr>=80)return
+            val dx=x-o.x;val dy=y-o.y;if(dx*d.x+dy*d.y< -3*scale||abs(dx*n.x+dy*n.y)>r)return
+            count++;sx+=x;sy+=y;xx+=x.toDouble()*x;xy+=x.toDouble()*y;yy+=y.toDouble()*y
+        }
+        if(abs(d.x)>=abs(d.y)){for(x in 0 until f.width){val y=(o.y+(x-o.x)*d.y/d.x).roundToInt();for(k in -r..r)sample(x,y+k)}}
+        else {for(y in 0 until f.height){val x=(o.x+(y-o.y)*d.x/d.y).roundToInt();for(k in -r..r)sample(x+k,y)}}
+        if(count<40)return Ray(o,d)
+        val mean=V(sx/count,sy/count);val a=xx/count-mean.x*mean.x;val b=xy/count-mean.x*mean.y;val c=yy/count-mean.y*mean.y
+        if(a+c<200*scale*scale)return Ray(o,d)
+        val theta=.5*atan2(2*b,a-c);var refined=V(cos(theta),sin(theta));if(refined.dot(d)<0)refined=refined*(-1.0)
+        if(refined.dot(d)<.9995)return Ray(o,d)
+        val normal=V(-refined.y,refined.x)
+        return Ray(o+normal*((mean-o).dot(normal)),refined)
+    }
     private fun dashAim(f:Frame):Ray? {
         data class Dash(val center:V,val axis:V,val half:Double)
         val scale=f.width/706.0;val w=f.width;val h=f.height
-        val top=(h*.047).toInt();val mask=BooleanArray(w*h)
+        val top=(h*.047).toInt();val work=dashWork.get().getOrPut(w*h){DashWorkspace(w*h)};val mask=work.mask
         val greens=ArrayList<V>()
         for(y in top until h)for(x in 0 until w){val c=f.pixels[y*w+x];val r=red(c);val g=green(c);val b=blue(c)
             mask[y*w+x]=r>165&&g>195&&b<140&&r-b>85&&g-b>85&&r-g<75&&g-r<80
             if(y<h*.81&&x%3==0&&y%3==0&&darkGreen(c))greens.add(V(x.toDouble(),y.toDouble()))
         }
-        val q=IntArray(w*h);val dashes=ArrayList<Dash>()
+        val q=work.queue;val dashes=ArrayList<Dash>()
         for(i in top*w until mask.size)if(mask[i]){var head=0;var tail=1;q[0]=i;mask[i]=false
             var sx=0.0;var sy=0.0;var xx=0.0;var xy=0.0;var yy=0.0
             while(head<tail){val j=q[head++];val x=j%w;val y=j/w;sx+=x;sy+=y;xx+=x.toDouble()*x;xy+=x.toDouble()*y;yy+=y.toDouble()*y
                 for(dy in -1..1)for(dx in -1..1){val nx=x+dx;val ny=y+dy;if(nx !in 0 until w||ny !in top until h)continue;val k=ny*w+nx;if(mask[k]){mask[k]=false;q[tail++]=k}}
             }
-            if(tail<25*scale*scale||tail>220*scale*scale)continue
+            if(tail<max(4.0,22*scale*scale)||tail>220*scale*scale)continue
             val mean=V(sx/tail,sy/tail);val a=xx/tail-mean.x*mean.x;val b=xy/tail-mean.x*mean.y;val c=yy/tail-mean.y*mean.y
             val angle=.5*atan2(2*b,a-c);val axis=V(cos(angle),sin(angle));val eig=hypot(a-c,2*b)
             val major=(a+c+eig)/2;val minor=max(.1,(a+c-eig)/2)
-            if(sqrt(major/minor) !in 1.8..6.0||sqrt(major)*sqrt(12.0) !in (8*scale)..(24*scale))continue
+            if(sqrt(major/minor) !in 1.45..7.0||sqrt(major)*sqrt(12.0) !in (8*scale)..(24*scale))continue
             val half=(0 until tail).maxOf{abs((V((q[it]%w).toDouble(),(q[it]/w).toDouble())-mean).dot(axis))}
             dashes.add(Dash(mean,axis,half))
         }
@@ -122,7 +158,7 @@ object Vision {
         fun anchorScore(p:V):Double {val perp=abs((p-mean).cross(d));val t=(p-mean).dot(d);val l=(lo.center-mean).dot(d);val h=(hi.center-mean).dot(d);val near=min(abs(t-l),abs(t-h));return if(perp<95*scale&&near<115*scale) 1.0/(1+perp/(25*scale)+near/(50*scale)) else 0.0}
         val key=bins.keys.maxByOrNull{k->val p=V((k.first+.5)*cell,(k.second+.5)*cell);val density=(-1..1).sumOf{dx->(-1..1).sumOf{dy->bins[k.first+dx to k.second+dy]?:0}};density*anchorScore(p)}?:return null
         val group=greens.filter{abs(it.x-(key.first+.5)*cell)<cell*1.5&&abs(it.y-(key.second+.5)*cell)<cell*1.5}
-        if(group.size<4)return null
+        if(group.size<3)return null
         val anchor=group.reduce{a,b->a+b}*(1.0/group.size)
         if(anchorScore(anchor)==0.0)return null
         val first=if((mean-anchor).dot(d)>=0)lo else hi.also{d=d*(-1.0)}

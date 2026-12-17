@@ -27,10 +27,30 @@ class CaptureService:Service() {
     private var overlay:PathOverlay?=null
     private var params:WindowManager.LayoutParams?=null
     private var scene:Scene?=null
-    private val fusion=GridFusion()
+    private val mapExecutor=java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val fallbackExecutor=java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val mapBusy=java.util.concurrent.atomic.AtomicBoolean(false)
+    private val fallbackBusy=java.util.concurrent.atomic.AtomicBoolean(false)
+    private var epoch=0L
+    private var lastFallback=0L
+    private var fallbackInterval=14L
+    private var rateStart=0L
+    private var freshPaths=0
+    private var trackingHz=0.0
+    private var fallback:Pair<Long,Ray>?=null
+    private var pixels=IntArray(0)
+    private var coarse=IntArray(0)
+    private var mapSnapshot=IntArray(0)
+    private var fallbackSnapshot=IntArray(0)
+    private var mapFusion=GridFusion()
+    private var mapGate=SceneGate()
+    private val sceneCache=SceneCache()
+    private var lastProbe=0L
+    private var lastRawTime=0L
+    private var gameVisible=false
+    private fun resetTracking(){epoch++;scene=null;mapFusion=GridFusion();mapGate=SceneGate();lastProbe=0;aimFilter.reset();fallback=null;lastRawTime=0;lastFallback=0;fallbackInterval=14;rateStart=0;freshPaths=0;trackingHz=0.0}
     private val aimFilter=AimFilter()
     
-    private var lastMap=0L
     private var lastFrame=0L
     private var lastStatus=0L
     private var captureW=0;private var captureH=0
@@ -38,7 +58,7 @@ class CaptureService:Service() {
     private val renderScheduled=java.util.concurrent.atomic.AtomicBoolean(false)
     private val renderLatest=object:Runnable{override fun run(){
         val latest=pendingRender.getAndSet(null)
-        if(!closing&&latest!=null){val (result,o)=latest;overlay?.apply{data=if(Session.dashboardVisible)null else result;options=o;invalidate()};val p=params;if(p!=null){val max=if(Build.VERSION.SDK_INT>=31)getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch else 1f;val a=min(o.opacity,max-.01f).coerceAtLeast(0f);if(abs(p.alpha-a)>.005f){p.alpha=a;overlay?.let{wm.updateViewLayout(it,p)}}}}
+        if(!closing&&latest!=null){val (result,o)=latest;overlay?.apply{data=if(Session.dashboardVisible)null else result;options=o;postInvalidateOnAnimation()};val p=params;if(p!=null){val max=if(Build.VERSION.SDK_INT>=31)getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch else 1f;val a=min(o.opacity,max-.01f).coerceAtLeast(0f);if(abs(p.alpha-a)>.005f){p.alpha=a;overlay?.let{wm.updateViewLayout(it,p)}}}}
         renderScheduled.set(false);if(pendingRender.get()!=null&&renderScheduled.compareAndSet(false,true))main.post(this)
     }}
     private fun publish(data:RenderData?,options:Options=Session.options.value){pendingRender.set(data to options);if(renderScheduled.compareAndSet(false,true))main.post(renderLatest)}
@@ -74,30 +94,66 @@ class CaptureService:Service() {
     }
     private fun scaled(w:Int,h:Int):Pair<Int,Int>{val factor=min(1.0,706.0/min(w,h));return max(1,(w*factor).roundToInt()) to max(1,(h*factor).roundToInt())}
     private fun makeReader(w:Int,h:Int)=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,2).apply{setOnImageAvailableListener({r->analyze(r)},bg)}
-    private fun resize(w:Int,h:Int){val (x,y)=scaled(w,h);if(x==captureW&&y==captureH)return;val old=reader;val fresh=makeReader(x,y);reader=fresh;captureW=x;captureH=y;display?.resize(x,y,resources.displayMetrics.densityDpi);display?.surface=fresh.surface;old?.close();scene=null;fusion.reset();aimFilter.reset();lastMap=0;publish(null)}
+    private fun resize(w:Int,h:Int){val (x,y)=scaled(w,h);if(x==captureW&&y==captureH)return;val old=reader;val fresh=makeReader(x,y);reader=fresh;captureW=x;captureH=y;display?.resize(x,y,resources.displayMetrics.densityDpi);display?.surface=fresh.surface;old?.close();resetTracking();gameVisible=false;publish(null)}
     private fun attachOverlay(){
         val alphaLimit=if(Build.VERSION.SDK_INT>=31)getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch else 1f
         val p=WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.LEFT;alpha=min(Session.options.value.opacity,alphaLimit-.01f).coerceAtLeast(0f);if(Build.VERSION.SDK_INT>=30)layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; if(Build.VERSION.SDK_INT>=30)setFitInsetsTypes(0)}
         overlay=PathOverlay(this);params=p;wm.addView(overlay,p)
     }
+    private fun requestMap(frame:Frame,now:Long,probe:ByteArray){
+        if(!mapBusy.compareAndSet(false,true))return
+        val generation=epoch;val fusion=mapFusion;val gate=mapGate
+        if(mapSnapshot.size!=frame.width*frame.height)mapSnapshot=IntArray(frame.width*frame.height)
+        frame.pixels.copyInto(mapSnapshot,0,0,frame.width*frame.height)
+        val snapshot=Frame(frame.width,frame.height,mapSnapshot)
+        mapExecutor.execute{
+            val old=fusion.generation
+            val result=runCatching{GridScene.build(snapshot,fusion,sceneCache)}.getOrNull()
+            bg.post{mapBusy.set(false);if(!closing&&generation==epoch){if(result!=null){if(fusion.generation!=old)aimFilter.reset();scene=result;gate.committed(now,probe)}}}
+        }
+    }
+    private fun requestFallback(frame:Frame,now:Long){
+        if(now-lastFallback<fallbackInterval||!fallbackBusy.compareAndSet(false,true))return
+        lastFallback=now;val generation=epoch
+        if(fallbackSnapshot.size!=frame.width*frame.height)fallbackSnapshot=IntArray(frame.width*frame.height)
+        frame.pixels.copyInto(fallbackSnapshot,0,0,frame.width*frame.height)
+        val snapshot=Frame(frame.width,frame.height,fallbackSnapshot)
+        fallbackExecutor.execute{val ray=runCatching{Vision.fallbackAim(snapshot)}.getOrNull()
+            bg.post{fallbackBusy.set(false);if(!closing&&generation==epoch){fallbackInterval=if(ray!=null)14L else 65L;if(ray!=null&&now>=lastRawTime)fallback=now to ray}}}
+    }
     private fun analyze(r:ImageReader){
         val image=try{r.acquireLatestImage()}catch(_:Exception){null}?:return
-        try{val now=SystemClock.elapsedRealtime();if(closing||now-lastFrame<32)return;lastFrame=now
-            val plane=image.planes[0];val buffer=plane.buffer;val w=image.width;val h=image.height;val pixels=IntArray(w*h)
-            for(y in 0 until h){val offset=y*plane.rowStride;for(x in 0 until w){val i=offset+x*plane.pixelStride;val rr=buffer.get(i).toInt() and 255;val gg=buffer.get(i+1).toInt() and 255;val bb=buffer.get(i+2).toInt() and 255;pixels[y*w+x]=(255 shl 24) or (rr shl 16) or (gg shl 8) or bb}}
+        try{val now=SystemClock.elapsedRealtime();if(closing||r!==reader||now-lastFrame<14)return;lastFrame=now
+            if(Session.dashboardVisible){if(gameVisible){resetTracking();gameVisible=false};publish(null);return}
+            val plane=image.planes[0];val buffer=plane.buffer;val w=image.width;val h=image.height
+            if(pixels.size!=w*h)pixels=IntArray(w*h)
+            if(coarse.size!=(w/2)*(h/2))coarse=IntArray((w/2)*(h/2))
+            // Bulk reads avoid four ByteBuffer calls for every screen pixel. RGBA bytes -> ARGB ints.
+            if(plane.pixelStride==4&&plane.rowStride%4==0){
+                val ints=buffer.order(java.nio.ByteOrder.BIG_ENDIAN).asIntBuffer();val stride=plane.rowStride/4
+                for(y in 0 until h){ints.position(y*stride);ints.get(pixels,y*w,w)}
+                for(i in pixels.indices)pixels[i]=(pixels[i] ushr 8) or (0xff shl 24)
+            }else for(y in 0 until h)for(x in 0 until w){val i=y*plane.rowStride+x*plane.pixelStride;pixels[y*w+x]=(0xff shl 24) or ((buffer.get(i).toInt() and 255) shl 16) or ((buffer.get(i+1).toInt() and 255) shl 8) or (buffer.get(i+2).toInt() and 255)}
             val frame=Frame(w,h,pixels)
-            if(Session.dashboardVisible || !GridScene.matches(frame)){scene=null;fusion.reset();aimFilter.reset();lastMap=0;publish(null);if(now-lastStatus>250){lastStatus=now;Session.state.value=LiveState(true,"Waiting for game")};return}
-            val raw=Vision.aim(frame)
-            // Refresh static collision geometry at most twice a second. No stale path if aim is missing.
-            if(scene==null||now-lastMap>180){val generation=fusion.generation;scene=GridScene.build(frame,fusion);if(generation!=fusion.generation)aimFilter.reset();lastMap=now}
-            val aim=aimFilter.update(now,raw);val sc=scene?:return;val o=Session.options.value;val path=if(aim!=null&&sc.edges.size>=4)Ricochet.trace(sc,aim,o.reflections)else null
-            val result=RenderData(sc,path)
-            publish(result,o)
-            if(now-lastStatus>250){lastStatus=now;Session.state.value=LiveState(true,if(path==null)"Looking for aim line" else "Tracking",sc.edges.size,path?.hits?.size?:0)}
+            if(!GridScene.matches(frame)){if(gameVisible){resetTracking();gameVisible=false};publish(null);if(now-lastStatus>250){lastStatus=now;Session.state.value=LiveState(true,"Waiting for game")};return}
+            gameVisible=true
+            if(!mapBusy.get()&&(scene==null||now-lastProbe>=50)){
+                lastProbe=now;val probe=GridScene.probe(frame)
+                if(scene==null||mapGate.shouldBuild(now,probe))requestMap(frame,now,probe)
+            }
+            var raw=Vision.fastAim(frame,coarse)
+            if(raw!=null){lastRawTime=now;fallback=null}else{requestFallback(frame,now);val old=fallback;fallback=null;if(old!=null&&now-old.first<=55&&old.first>=lastRawTime)raw=old.second}
+            val aim=aimFilter.update(now,raw);val sc=scene?:return;val o=Session.options.value
+            val path=if(aim!=null&&sc.edges.size>=4)Ricochet.trace(sc,aim,o.reflections)else null
+            publish(RenderData(sc,path,path?.let{Foreground.style(frame,it,o.adaptive)}),o)
+            if(rateStart==0L)rateStart=now
+            if(raw!=null&&path!=null)freshPaths++
+            if(now-rateStart>=500){trackingHz=freshPaths*1000.0/(now-rateStart);freshPaths=0;rateStart=now}
+            if(now-lastStatus>250){lastStatus=now;Session.state.value=LiveState(true,if(path==null)"Looking for aim line" else "Tracking",sc.edges.size,path?.hits?.size?:0,trackingHz)}
         }catch(e:Exception){publish(null);Session.state.value=LiveState(true,"Capture frame unavailable")}
         finally{image.close()}
     }
-    override fun onDestroy(){closing=true;overlay?.let{runCatching{wm.removeView(it)}};overlay=null;bg.post{runCatching{reader?.close()};runCatching{display?.release()};runCatching{projection?.unregisterCallback(callback);projection?.stop()};worker.quitSafely()};if(Session.state.value.running)Session.state.value=LiveState(false,"Stopped");stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
+    override fun onDestroy(){closing=true;mapExecutor.shutdownNow();fallbackExecutor.shutdownNow();overlay?.let{runCatching{wm.removeView(it)}};overlay=null;bg.post{runCatching{reader?.close()};runCatching{display?.release()};runCatching{projection?.unregisterCallback(callback);projection?.stop()};worker.quitSafely()};if(Session.state.value.running)Session.state.value=LiveState(false,"Stopped");stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
 }
 
 private class PathOverlay(context:android.content.Context):View(context){
@@ -109,7 +165,21 @@ private class PathOverlay(context:android.content.Context):View(context){
         fun line(a:V,b:V){c.drawLine(a.x.toFloat(),a.y.toFloat(),b.x.toFloat(),b.y.toFloat(),paint)}
         paint.strokeCap=Paint.Cap.ROUND;paint.style=Paint.Style.STROKE
         if(options.walls){paint.color=Color.rgb(164,123,255);paint.strokeWidth=1.2f;for(e in scene.edges)line(e.a,e.b)}
-        val t=d.trace;if(t!=null){paint.color=Color.rgb(40,239,241);paint.strokeWidth=options.width;for(i in 1 until t.points.lastIndex)line(t.points[i],t.points[i+1]);if(options.nodes){paint.style=Paint.Style.FILL;for(h in t.hits)c.drawCircle(h.point.x.toFloat(),h.point.y.toFloat(),3f,paint)};paint.style=Paint.Style.STROKE;paint.color=Color.WHITE;val end=t.points.last();c.drawCircle(end.x.toFloat(),end.y.toFloat(),6f,paint)}
+        val t=d.trace;val style=d.style
+        if(t!=null){
+            val chunks=style?.segments?:emptyList()
+            for(seg in chunks){if(seg.index==0)continue // preserve the original yellow guide
+                paint.style=Paint.Style.STROKE;paint.color=seg.ink.outline;paint.strokeWidth=options.width+2.4f;line(seg.a,seg.b)
+                paint.color=seg.ink.fill;paint.strokeWidth=options.width;line(seg.a,seg.b)}
+            if(options.nodes)for((i,h) in t.hits.withIndex()){
+                val ink=style?.nodes?.getOrNull(i)?:Foreground.light
+                paint.style=Paint.Style.STROKE;paint.strokeWidth=1.5f;paint.color=ink.outline;c.drawCircle(h.point.x.toFloat(),h.point.y.toFloat(),3.8f,paint)
+                paint.strokeWidth=1f;paint.color=ink.fill;c.drawCircle(h.point.x.toFloat(),h.point.y.toFloat(),2.7f,paint)
+            }
+            val end=t.points.last();val ink=style?.end?:Foreground.light;val radius=max(6.5f,options.width*2.0f)
+            paint.style=Paint.Style.FILL;paint.color=ink.outline;c.drawCircle(end.x.toFloat(),end.y.toFloat(),radius+2f,paint)
+            paint.color=ink.fill;c.drawCircle(end.x.toFloat(),end.y.toFloat(),radius,paint)
+        }
         c.restore()
     }
 }

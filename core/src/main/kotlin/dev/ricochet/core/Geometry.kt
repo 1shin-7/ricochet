@@ -11,13 +11,21 @@ data class V(val x: Double, val y: Double) {
     fun length() = hypot(x,y)
     fun unit() = if(length()>1e-10) this*(1/length()) else V(0.0,0.0)
 }
-data class Edge(val a: V,val b: V) { val normal get() = V(-(b-a).y,(b-a).x).unit() }
+data class Edge(val a: V,val b: V) { val delta=b-a; val normal = V(-delta.y,delta.x).unit() }
 data class Ray(val origin: V,val direction: V)
 data class Hit(val point: V,val normal: V)
 data class Trace(val points: List<V>,val hits: List<Hit>,val termination: String)
 data class Scene(val width: Int,val height: Int,val edges: List<Edge>)
 
 object Ricochet {
+    // Lattice normals have exact reflection permutations. Preserve components across
+    // repeated diagonal bounces instead of re-normalizing after each reflection.
+    private fun reflected(d:V,n:V):V = when {
+        abs(n.x)<1e-12 -> V(d.x,-d.y)
+        abs(n.y)<1e-12 -> V(-d.x,d.y)
+        abs(abs(n.x)-abs(n.y))<1e-12 -> if(n.x*n.y>0) V(-d.y,-d.x) else V(d.y,d.x)
+        else -> (d-n*(2*d.dot(n))).unit()
+    }
     fun trace(scene: Scene, ray: Ray, reflections: Int, range: Double = hypot(scene.width.toDouble(),scene.height.toDouble())*20): Trace {
         var o=ray.origin; var d=ray.direction.unit(); var left=range.coerceAtLeast(0.0)
         val points=mutableListOf(o); val hits=mutableListOf<Hit>()
@@ -26,7 +34,7 @@ object Ricochet {
         repeat(reflections.coerceIn(0,64)+1) { i ->
             var best=Double.POSITIVE_INFINITY; val normals=mutableListOf<V>()
             for(e in scene.edges) {
-                val s=e.b-e.a; val q=e.a-o; val det=d.cross(s)
+                val s=e.delta; val q=e.a-o; val det=d.cross(s)
                 if(abs(det)<1e-10) continue
                 val t=q.cross(s)/det; val u=q.cross(d)/det
                 if(t<=eps || u< -1e-7 || u>1+1e-7) continue
@@ -48,8 +56,8 @@ object Ricochet {
             val n=unique.fold(V(0.0,0.0)){a,b->a+b}.unit()
             if(n.length()<.5) return Trace(points,hits,"ambiguous corner")
             hits.add(Hit(p,n))
-            d=if(unique.size==2 && abs(unique[0].dot(unique[1]))<1e-6) d*(-1.0) else (d-n*(2*d.dot(n))).unit()
-            o=p+d*eps*4.0; left-=eps*4
+            d=if(unique.size==2 && abs(unique[0].dot(unique[1]))<1e-6) d*(-1.0) else reflected(d,n)
+            o=p // exact hit origin; reject t <= epsilon instead of advancing the ray
             if(left<=0) return Trace(points,hits,"range")
         }
         return Trace(points,hits,"reflection limit")

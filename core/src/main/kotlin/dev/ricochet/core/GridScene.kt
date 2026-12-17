@@ -7,7 +7,7 @@ import java.util.ArrayDeque
 object GridScene {
     private const val NX=20
     private const val NY=42
-    private fun isBrick(c:Int):Boolean {val r=c ushr 16 and 255;val g=c ushr 8 and 255;val b=c and 255;return r in 100..210&&g in 40..155&&b in 10..90&&r-g in 38..115&&r-b>65&&(g-b).toDouble()/(r-b) in .22.. .51}
+    private fun isBrick(c:Int):Boolean {val r=c ushr 16 and 255;val g=c ushr 8 and 255;val b=c and 255;return r in 100..210&&g in 40..155&&b in 10..90&&r-g in 38..115&&r-b>65&&(g-b)*100 in (r-b)*22..(r-b)*51}
     private fun isSky(c:Int):Boolean {val r=c ushr 16 and 255;val g=c ushr 8 and 255;val b=c and 255;return b>135&&b>r+12&&b>g+3}
     private fun pixel(f:Frame,x:Double,y:Double)=f.pixels[y.roundToInt().coerceIn(0,f.height-1)*f.width+x.roundToInt().coerceIn(0,f.width-1)]
     fun matches(f:Frame):Boolean {
@@ -17,23 +17,33 @@ object GridScene {
         for(j in 0..13)for(i in 0..9)if(isSky(pixel(f,f.width*(.16+i*.075),f.height*(.13+j*.048))))sky++
         return walls>=27&&sky>=20
     }
-    fun build(f:Frame, fusion:GridFusion?=null):Scene? {
+    /** Cheap strong-color fingerprint; unknown (glow, mortar, sprite) pixels are ignored. */
+    fun probe(f:Frame):ByteArray {
+        val dx=f.width*558.0/706/NX;val left=f.width*74.0/706;val top=f.height*1242.0/1536-dx*NY
+        val out=ByteArray(NX*NY*4);val offsets=doubleArrayOf(.5,.18,.82,.5,.5,.82,.18,.5)
+        // Four probes in the interior of the four possible triangular faces.
+        for(y in 0 until NY)for(x in 0 until NX)for(k in 0..3){
+            val c=pixel(f,left+(x+offsets[2*k])*dx,top+(y+offsets[2*k+1])*dx)
+            out[(y*NX+x)*4+k]=if(isBrick(c))1 else if(isSky(c))2 else 0
+        };return out
+    }
+    fun build(f:Frame, fusion:GridFusion?=null, cache:SceneCache?=null):Scene? {
         if(!matches(f))return null
-        val dx=f.width*558.0/706/NX; val dy=f.height*1171.8/1536/NY
+        val dx=f.width*558.0/706/NX; val dy=dx
         val left=f.width*74.0/706;val bottom=f.height*1242.0/1536;val top=bottom-dy*NY
         val patterns=intArrayOf(0,15,3,6,12,9)
         val cells=IntArray(NX*NY);val occluded=DoubleArray(cells.size)
         val corners=arrayOf(V(0.0,0.0),V(1.0,0.0),V(1.0,1.0),V(0.0,1.0))
         val center=V(.5,.5)
+        val samples=Array(4){k->buildList{for(i in 1..11)for(j in 1..11){val u=i/13.0;val v=j/13.0;if(u+v<=.93)add(corners[k]*u+corners[(k+1)%4]*v+center*(1-u-v))}}}
         for(y in 0 until NY)for(x in 0 until NX){
             val scores=DoubleArray(4);var uncertain=0;var sampled=0
-            for(k in 0..3){val a=corners[k];val b=corners[(k+1)%4]
-                for(i in 1..11)for(j in 1..11){val u=i/13.0;val v=j/13.0;if(u+v>.93)continue
-                    val p=a*u+b*v+center*(1-u-v);val c=pixel(f,left+(x+p.x)*dx,top+(y+p.y)*dy)
+            for(k in 0..3){
+                for(p in samples[k]){val c=pixel(f,left+(x+p.x)*dx,top+(y+p.y)*dy)
                     val r=c ushr 16 and 255;val g=c ushr 8 and 255;val b=c and 255
-                    val glow=r>170&&g>105&&r-b>65&&b<155&&!isBrick(c)
+                    val brick=isBrick(c);val glow=r>170&&g>105&&r-b>65&&b<155&&!brick
                     sampled++;if(glow)uncertain++
-                    scores[k]+=if(isBrick(c))1.0 else if(isSky(c))-1.6 else if(glow)0.0 else -.50
+                    scores[k]+=if(brick)1.0 else if(isSky(c))-1.6 else if(glow)0.0 else -.50
                 }
             }
             // Fit only admissible grid shapes. Small orange sprite details are not solid cells.
@@ -52,6 +62,7 @@ object GridScene {
             var adjacent=false;for(oy in -1..1)for(ox in -1..1){if(ox==0&&oy==0)continue;val xx=x+ox;val yy=y+oy;if(xx !in 0 until NX||yy !in 0 until NY||repaired[yy*NX+xx]!=0)adjacent=true};if(!adjacent)repaired[i]=0
         }}
         val stable=fusion?.update(repaired)?:repaired
+        cache?.get(f.width,f.height,stable)?.let{return it}
         // Unit lattice with integer coordinates: exact edge cancellation and 45-degree diagonals.
         data class P(val x:Int,val y:Int)
         val edgeSet=LinkedHashSet<Pair<P,P>>()
@@ -71,7 +82,8 @@ object GridScene {
         for(e in edgeSet){val prev=incoming[e.first]?.singleOrNull();if(prev==null||links[e.first]?.size!=1||direction(prev)!=direction(e))emit(e)}
         edgeSet.forEach(::emit)
         fun world(p:P)=V(left+p.x*.5*dx,top+p.y*.5*dy)
-        return Scene(f.width,f.height,merged.map{Edge(world(it.first),world(it.second))})
+        val scene=Scene(f.width,f.height,merged.map{Edge(world(it.first),world(it.second))})
+        cache?.put(f.width,f.height,stable,scene);return scene
     }
 }
 
@@ -98,10 +110,46 @@ class AimFilter {
         val prev=last;val dt=(now-lastSeen).coerceIn(1,100).toDouble();lastSeen=now
         if(prev==null||(raw.origin-prev.origin).length()>65){last=raw;return raw}
         val angle=atan2(prev.direction.cross(raw.direction),prev.direction.dot(raw.direction))
-        val alpha=when {abs(angle)>.12->1.0;abs(angle)>.025->.8;else->1-exp(-dt/55)}
-        val d=if(abs(angle)<.0026)prev.direction else {val t=atan2(prev.direction.y,prev.direction.x)+angle*alpha;V(cos(t),sin(t))}
+        val alpha=when {abs(angle)>.035->1.0;abs(angle)>.007->.90;else->1-exp(-dt/24)}
+        val d=if(abs(angle)<.00035)prev.direction else {val t=atan2(prev.direction.y,prev.direction.x)+angle*alpha;V(cos(t),sin(t))}
         // Smooth perpendicular movement only; origin can slide along a single ray without changing its path.
         val n=V(-d.y,d.x);val offset=(raw.origin-prev.origin).dot(n);val p=raw.origin-n*(offset*(1-alpha))
         last=Ray(p,d);return last
     }
+}
+
+/** Bounded per-capture-session cache; verify full tile equality, not just a hash. */
+class SceneCache(private val capacity:Int=8) {
+    private data class Entry(val w:Int,val h:Int,val cells:IntArray,val scene:Scene)
+    private val entries=ArrayList<Entry>()
+    var hits=0;private set
+    fun get(w:Int,h:Int,cells:IntArray):Scene? {
+        val i=entries.indexOfFirst{it.w==w&&it.h==h&&it.cells.contentEquals(cells)}
+        if(i<0)return null
+        val e=entries.removeAt(i);entries.add(e);hits++;return e.scene
+    }
+    fun put(w:Int,h:Int,cells:IntArray,scene:Scene){entries.add(Entry(w,h,cells.copyOf(),scene));while(entries.size>capacity.coerceAtLeast(1))entries.removeAt(0)}
+}
+/** Detect persistent strong-color transitions; no reconstruction for unchanged frames. */
+class SceneGate {
+    private var reference:ByteArray?=null
+    private var previousChanges:BooleanArray?=null
+    private var lastCheck=0L
+    private var lastBuild=0L
+    private var settle=0
+    fun reset(){reference=null;previousChanges=null;lastCheck=0;lastBuild=0;settle=0}
+    fun shouldBuild(now:Long,probe:ByteArray):Boolean {
+        if(reference==null||reference!!.size!=probe.size)return true
+        if(now-lastBuild<80)return false
+        if(settle<3)return true // obtain three startup observations before locking the level
+        if(now-lastBuild>=5000)return true // bounded recovery if sparse probes miss a change
+        if(now-lastCheck<50)return false
+        lastCheck=now
+        val base=reference!!;val changes=BooleanArray(probe.size){base[it].toInt()!=0&&probe[it].toInt()!=0&&base[it]!=probe[it]}
+        val old=previousChanges;previousChanges=changes
+        val changed=old!=null&&changes.indices.count{changes[it]&&old[it]}>=4
+        if(changed)settle=0
+        return changed
+    }
+    fun committed(now:Long,probe:ByteArray){reference=probe.copyOf();previousChanges=null;lastBuild=now;settle++}
 }
