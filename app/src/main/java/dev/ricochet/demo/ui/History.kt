@@ -188,7 +188,7 @@ private fun SwipeRow(item:Recording,index:Int,count:Int,expanded:String,reveal:(
         Box(Modifier.fillMaxWidth().offset{IntOffset(state.requireOffset().roundToInt(),0)}
             .anchoredDraggable(state,Orientation.Horizontal,enabled=!item.active)
             .background(MaterialTheme.colorScheme.surface)){
-            SegmentedListItem(shapes=ListItemDefaults.segmentedShapes(index,count),
+            SegmentedListItem(shapes=fixedShapes(index,count),colors=groupColors(),
                 supportingContent={Text("${item.status} · ${clock(item.durationUs)} · ${storage(item.bytes)}")},
                 trailingContent={
                     if(!item.active)Box {

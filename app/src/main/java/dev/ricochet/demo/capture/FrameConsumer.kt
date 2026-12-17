@@ -14,7 +14,7 @@ import java.util.concurrent.Executor
 import kotlin.math.*
 
 class FrameConsumer(
-    maps:Executor,search:Executor,private val route:FrameRouter?,private val writer:DumpWriter?,
+    maps:Executor,search:Executor,advice:Executor,private val route:FrameRouter?,private val writer:DumpWriter?,
     private val encoder:VideoEncoder?,private val publish:(RenderData?,Options)->Unit
 ) {
     private var pixels=IntArray(0)
@@ -32,7 +32,7 @@ class FrameConsumer(
         writer.accept(it)
         if(it.kind==Kind.LOST || it.kind==Kind.JUMP)snapshot=true
     }
-    private val engine=FrameAnalyzer(observer,maps,search)
+    private val engine=FrameAnalyzer(observer,maps,search,advice=advice)
     @Volatile var stopped=false
 
     // Called after the analysis handler, map and search queues have all drained.
@@ -63,7 +63,7 @@ class FrameConsumer(
             }else {
                 paused=false
                 val frame=read(image)
-                val prediction=engine.analyze(frame,s,options.reflections,options.adaptive)
+                val prediction=engine.analyze(frame,s,options.reflections,options.adaptive,options.activePolicy)
                 if(snapshot){writer?.snapshot(s,frame);snapshot=false}
                 prediction
             }
@@ -71,10 +71,7 @@ class FrameConsumer(
             if(d?.raw!=null && d.trace!=null)fresh++
             if(stopped)return
             val data=result?.let{
-                val scene=it.scene
-                val edges=it.decision.platform?.edges().orEmpty()
-                RenderData(if(edges.isEmpty())scene else scene.copy(edges=scene.edges+edges),
-                    it.decision.trace,it.style,s,observer)
+                RenderData(it.decision.renderScene(it.scene),it.decision.trace,it.style,s,observer,it.decision.suggestion)
             }
             writer?.accept(Event(s,Kind.PUBLISH,if(data==null)"clear" else "path",model=result?.model ?: 0))
             publish(data,options)

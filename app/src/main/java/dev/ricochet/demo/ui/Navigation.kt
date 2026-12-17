@@ -31,7 +31,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class Page(val title:String) {
     Assistant("助手"), Lab("实验室"), Dumps("转储"), Settings("设置"),
-    Sample("轨迹测试"), Import("媒体分析"), Detail("转储详情"), Playback("回放"),
+    Sample("轨迹测试"), Clip("实录测试"), Import("媒体分析"), Detail("转储详情"), Playback("回放"),
     Event("事件详情"), Reanalysis("重新分析"),
     Prediction("预测"), Overlay("悬浮层"), Recording("录制质量"), Storage("存储空间")
 }
@@ -98,6 +98,7 @@ fun Ricochet(options:Options,live:LiveState,permission:Boolean,change:(Options)-
                                 when(val page=key.page){
                                     Page.Assistant->Assistant(options,live,permission,change,start,stop)
                                     Page.Lab->Lab(open)
+                                    Page.Clip->ClipScreen(clips.first{it.file==key.id},null,options)
                                     Page.Sample->SampleScreen(key.id.toInt(),options)
                                     Page.Import->Imported(Uri.parse(key.id),options)
                                     Page.Settings,Page.Overlay,Page.Prediction,Page.Recording,Page.Storage->

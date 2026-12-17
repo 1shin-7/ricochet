@@ -30,6 +30,7 @@ private val Kind.label:String get()=when(this){
     Kind.CAPTURE->"捕获"
     Kind.ENCODED->"视频编码"
     Kind.ANALYSIS->"分析"
+    Kind.ADVICE->"瞄准建议"
     Kind.MODEL->"碰撞模型"
     Kind.TURN->"平台折返"
     Kind.SHOT->"开火"
@@ -77,7 +78,7 @@ fun Review(item:Recording,key:Route,options:Options,open:(Route)->Unit) {
 
 private data class Picture(val bitmap:Bitmap,val events:List<Event>,val model:Scene?,
                            val trace:Trace?,val style:PathStyle?,val index:Int,
-                           val modelId:Long,val platform:Platform?)
+                           val modelId:Long,val decision:Decision?)
 
 @Composable
 private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
@@ -112,18 +113,18 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
                     val stamp=samples[i].stamp
                     val events=t.events(stamp)
                     val analysis=events.firstOrNull{it.kind==Kind.ANALYSIS}
-                    val fresh=if(which==2)engine.analyze(f,stamp,analysis?.decision?.limit ?: o.reflections,o.adaptive) else null
+                    val fresh=if(which==2)engine.analyze(f,stamp,analysis?.decision?.limit ?: o.reflections,o.adaptive,o.activePolicy) else null
                     if(i>=first && (i==first || i==samples.lastIndex || stamp.us-lastShown>=32_000*multiplier)){
                         val model=when(which){
                             0->null
                             1->analysis?.let{t.rendered(it)}
-                            else->fresh?.scene?.let{it.copy(edges=it.edges+fresh.decision.platform?.edges().orEmpty())}
+                            else->fresh?.let{it.decision.renderScene(it.scene)}
                         }
                         val d=when(which){0->null;1->analysis?.decision;else->fresh?.decision}
                         val image=Bitmap.createBitmap(f.pixels,f.width,f.height,Bitmap.Config.ARGB_8888)
                         val view=Picture(image,events,model,d?.trace,fresh?.style ?: d?.restoreStyle(f),i,
                             if(which==2)fresh?.model ?: 0L else analysis?.model ?: 0L,
-                            if(which==2)fresh?.decision?.platform else analysis?.decision?.platform)
+                            if(which==2)fresh?.decision else analysis?.decision)
                         if(start==0L)start=System.nanoTime()
                         val wait=((stamp.us-origin)/multiplier/1000-(System.nanoTime()-start)/1e6).toLong()
                         if(wait>0)delay(wait)
@@ -148,7 +149,7 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
             Text("此帧没有可显示的场景模型")
         }
         else if(shown!=null)FrameImage(shown.bitmap,shown.model,shown.trace,shown.style,
-            o.copy(walls=!overlayVideo || tab==1),showVideo=overlayVideo)
+            o.copy(walls=!overlayVideo || tab==1),showVideo=overlayVideo,suggestion=shown.decision?.suggestion)
         else if(failure==null)CircularProgressIndicator()
         failure?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         val duration=samples.last().stamp.us.coerceAtLeast(1)
@@ -181,11 +182,20 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
                 if(draw!=null && draw.stamp.receivedNs>0)Text("接收到绘制  %.2f ms".format(
                     (draw.emittedNs-draw.stamp.receivedNs)/1e6))
                 if(e?.decision?.trace!=null)Text("求解重放最大偏差  ${t.replay.compare(e)} px")
+                shown?.decision?.suggestion?.let{advice->
+                    val d=advice.ray.direction
+                    Text("建议 %.2f°   命中角度范围 %.2f°".format(Math.toDegrees(atan2(d.y,d.x)),advice.span))
+                }
             }
             1->{
                 val edges=if(mode==0)e?.let{t.rendered(it)}?.edges else shown?.model?.edges
                 Text("模型 ${shown?.modelId ?: 0}    ·    ${edges?.size ?: 0} 条碰撞边")
-                shown?.platform?.let{p->Text("平台 #${p.id}    x ${p.center.x.roundToInt()}    ${p.velocity.roundToInt()} px/s")}
+                shown?.decision?.let{decision->
+                    for(p in listOfNotNull(decision.platform,decision.companionBody)){
+                        Text("平台 #${p.id}  (${p.center.x.roundToInt()}, ${p.center.y.roundToInt()})  " +
+                            "(${p.velocity.roundToInt()}, ${p.vy.roundToInt()}) px/s")
+                    }
+                }
             }
             else->{
                 TextButton({playing=false;open(Route(Page.Event,t.dir.name,s.id))}){Text("查看本帧 ${events.size} 个事件")}
@@ -228,7 +238,7 @@ private fun Highlights(t:Timeline,select:(Long)->Unit){
     }}}
     LazyColumn(Modifier.heightIn(max=340.dp),verticalArrangement=Arrangement.spacedBy(ListItemDefaults.SegmentedGap)){
         itemsIndexed(items){i,marker->
-            SegmentedListItem(shapes=ListItemDefaults.segmentedShapes(i,items.size),supportingContent={Text(marker.text)},
+            SegmentedListItem(shapes=fixedShapes(i,items.size),colors=groupColors(),supportingContent={Text(marker.text)},
                 trailingContent={Text(clock(marker.us))},onClick={select(marker.frame)}){Text(marker.kind.label)}
         }
     }
@@ -298,7 +308,7 @@ private fun Reanalyze(t:Timeline,o:Options,open:(Route)->Unit) {
             }
         }
         itemsIndexed(results){i,difference->
-            SegmentedListItem(shapes=ListItemDefaults.segmentedShapes(i,results.size),trailingContent={Text(
+            SegmentedListItem(shapes=fixedShapes(i,results.size),colors=groupColors(),trailingContent={Text(
                 difference.error?.let{"%.2f px".format(it)} ?: "可见性变化")},
                 onClick={open(Route(Page.Playback,t.dir.name,difference.id))}){Text(clock(difference.us))}
         }

@@ -29,6 +29,7 @@ class CapturePipeline(
     private val processing=Handler(worker.looper)
     private val maps=Executors.newSingleThreadExecutor()
     private val searches=Executors.newSingleThreadExecutor()
+    private val advice=Executors.newSingleThreadExecutor()
     private val finalize=Executors.newSingleThreadExecutor()
     private val store=DumpStore(context)
     private var width=0
@@ -95,7 +96,7 @@ class CapturePipeline(
                 sink.accept(Event(Stamp(0,0),Kind.SETTINGS,
                     "source=${w}x$h analysis=${aw}x$ah rotation=$rotation profile=${codec.profile}"))
             }
-            val handler=FrameConsumer(maps,searches,router,writer,encoder,publish)
+            val handler=FrameConsumer(maps,searches,advice,router,writer,encoder,publish)
             consumer=handler
             input.setOnImageAvailableListener({handler.consume(it)},processing)
             val dw=if(o.dump)w else aw
@@ -145,11 +146,13 @@ class CapturePipeline(
             if(codec!=null || sink!=null){
                 val mapsDone=maps.submit {}
                 val searchDone=searches.submit {}
+                val adviceDone=advice.submit {}
                 finalize.execute{
                     try {
                         codec?.finish()
                         mapsDone.get()
                         searchDone.get()
+                        adviceDone.get()
                         captured?.finish()
                     }catch(e:Exception){
                         sink?.fail(e.message ?: "录制收尾失败")
@@ -172,6 +175,7 @@ class CapturePipeline(
             processing.post{
                 maps.shutdown()
                 searches.shutdown()
+                advice.shutdown()
                 finalize.shutdown()
                 worker.quitSafely()
             }

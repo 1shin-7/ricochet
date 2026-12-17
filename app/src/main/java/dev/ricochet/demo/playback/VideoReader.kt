@@ -5,12 +5,14 @@ import dev.ricochet.core.Frame
 import dev.ricochet.dump.VideoSample
 import dev.ricochet.dump.Timeline
 import kotlinx.coroutines.*
-import java.io.File
+import dev.ricochet.analysis.Stamp
+import android.content.Context
+import android.net.Uri
 import kotlin.math.*
 
 /** Stream decoded pictures in presentation order, releasing each codec buffer before waiting on UI. */
 class VideoReader(private val timeline:Timeline) {
-    private var pixels=IntArray(0)
+    private val decoder=SampleDecoder()
 
     suspend fun stream(first:Int, last:Int, use:(Int)->Boolean={true}, emit:suspend (Int,Frame)->Unit) {
         val samples=timeline.samples
@@ -19,17 +21,54 @@ class VideoReader(private val timeline:Timeline) {
             val part=samples[cursor].part
             var end=cursor
             while(end<last && samples[end+1].part==part)end++
-            decode(timeline.dir.resolve("video/"+part.toString().padStart(4,'0')+".mp4"),samples,cursor,end,use,emit)
+            val file=timeline.dir.resolve("video/"+part.toString().padStart(4,'0')+".mp4")
+            decoder.decode({it.setDataSource(file.path)},samples,cursor,end,use,emit)
             cursor=end+1
         }
     }
 
-    private suspend fun decode(file:File,samples:List<VideoSample>,first:Int,last:Int,
+}
+
+class ClipReader(private val context:Context, private val asset:String?,private val uri:Uri?=null){
+    private val decoder=SampleDecoder()
+    private fun open(source:MediaExtractor) {
+        if(asset!=null)context.assets.openFd(asset).use{
+            source.setDataSource(it.fileDescriptor,it.startOffset,it.length)
+        }else source.setDataSource(context,requireNotNull(uri),null)
+    }
+    suspend fun index():List<VideoSample>{
+        val source=MediaExtractor()
+        return try {
+            open(source)
+            source.selectTrack(source.videoIndex())
+            val times=ArrayList<Long>()
+            while(source.sampleTime>=0){
+                currentCoroutineContext().ensureActive()
+                times.add(source.sampleTime)
+                if(!source.advance())break
+            }
+            times.sort()
+            require(times.isNotEmpty())
+            times.mapIndexed{i,t->VideoSample(Stamp(i+1L,t-times.first()),0,t)}
+        }finally{source.release()}
+    }
+    suspend fun stream(samples:List<VideoSample>,first:Int,last:Int,use:(Int)->Boolean,
+                       emit:suspend (Int,Frame)->Unit)=decoder.decode(::open,samples,first,last,use,emit)
+}
+
+private fun MediaExtractor.videoIndex()=(0 until trackCount).first{
+    getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/")==true
+}
+
+private class SampleDecoder {
+    private var pixels=IntArray(0)
+
+    suspend fun decode(open:(MediaExtractor)->Unit,samples:List<VideoSample>,first:Int,last:Int,
                                use:(Int)->Boolean,emit:suspend (Int,Frame)->Unit) {
         val source=MediaExtractor()
         try{
-            source.setDataSource(file.path)
-            val index=(0 until source.trackCount).first{source.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/")==true}
+            open(source)
+            val index=source.videoIndex()
             source.selectTrack(index)
             val format=source.getTrackFormat(index)
             val mime=requireNotNull(format.getString(MediaFormat.KEY_MIME))

@@ -16,7 +16,6 @@ import kotlin.math.*
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,7 +42,17 @@ fun Lab(open:(Route)->Unit) {
     }
     Sheet {
         Button({importer.launch(arrayOf("image/*","video/*"))},Modifier.fillMaxWidth()){Text("导入截图或视频")}
-        Text("内置关卡",style=MaterialTheme.typography.titleLarge)
+        Text("实录关卡",style=MaterialTheme.typography.titleLarge)
+        Column(verticalArrangement=Arrangement.spacedBy(ListItemDefaults.SegmentedGap)){
+            clips.forEachIndexed{index,clip->
+                SegmentedListItem(onClick={open(Route(Page.Clip,clip.file))},
+                    shapes=fixedShapes(index,clips.size),colors=groupColors(),
+                    trailingContent={Text(clip.length)}){
+                    Text(clip.title)
+                }
+            }
+        }
+        Text("静态关卡",style=MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
             for(i in 1..3)ElevatedCard({open(Route(Page.Sample,i.toString()))},Modifier.weight(1f)){
                 val bitmap by produceState<Bitmap?>(null,i){
@@ -74,21 +83,16 @@ fun SampleScreen(initial:Int,o:Options){
 @Composable
 fun Imported(uri:Uri,o:Options){
     val context=LocalContext.current
-    var position by rememberSaveable{mutableLongStateOf(0)}
-    var duration by remember{mutableLongStateOf(0)}
+    if(remember(uri){context.contentResolver.getType(uri)?.startsWith("video/")==true}){
+        ClipScreen(null,uri,o)
+        return
+    }
     var error by remember{mutableStateOf(false)}
-    val bitmap by produceState<Bitmap?>(null,uri,position) {
+    val bitmap by produceState<Bitmap?>(null,uri) {
         try {
             delay(65)
             value=withContext(Dispatchers.IO) {
-                val source=if(context.contentResolver.getType(uri)?.startsWith("video/")==true) {
-                    val reader=MediaMetadataRetriever()
-                    try {
-                        reader.setDataSource(context,uri)
-                        duration=(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0)*1000
-                        reader.getFrameAtTime(position,MediaMetadataRetriever.OPTION_CLOSEST)
-                    }finally{reader.release()}
-                }else context.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}
+                val source=context.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}
                 requireNotNull(source).scaled()
             }
             error=false
@@ -96,7 +100,6 @@ fun Imported(uri:Uri,o:Options){
         catch(_:Exception){error=true}
     }
     Sheet {
-        if(duration>0)RangeSetting("视频位置",clock(position),position.toFloat(),0f..duration.toFloat()){position=it.toLong()}
         if(error)Text("无法读取媒体",color=MaterialTheme.colorScheme.error)
         else bitmap?.let{InteractiveFrame(it,o)} ?: CircularProgressIndicator()
     }
@@ -107,26 +110,36 @@ fun Bitmap.scaled():Bitmap {
     return Bitmap.createScaledBitmap(this,(width*f).roundToInt(),(height*f).roundToInt(),true)
 }
 
-private data class Sample(val frame:Frame,val scene:Scene,val ray:Ray?)
+private data class Sample(val frame:Frame,val scene:Scene,val ray:Ray?,val origin:V,
+                          val flight:Flight,val suggestion:Suggestion?)
 @Composable
-private fun InteractiveFrame(bitmap:Bitmap,o:Options){
-    val sample by produceState<Sample?>(null,bitmap) {
+internal fun InteractiveFrame(bitmap:Bitmap,o:Options,prediction:Prediction?=null){
+    val sample by produceState<Sample?>(null,bitmap,o,prediction) {
         value=null
         value=withContext(Dispatchers.Default){
             val f=bitmap.frame()
-            val scene=GridScene.build(f)
+            val decision=prediction?.decision
+            val scene=prediction?.scene ?: GridScene.build(f) ?: Vision.scene(f)
             val evidence=AimEvidence()
-            val guide=Vision.aim(f,evidence)
-            val ray=if(scene!=null && guide!=null)LaunchResolver.resolve(scene,guide,evidence.anchor) else guide
-            Sample(f,scene ?: Vision.scene(f),ray)
+            val guide=decision?.aim ?: Vision.aim(f,evidence)
+            val player=decision?.platform
+            val other=decision?.companionBody
+            val anchor=decision?.anchor ?: evidence.anchor ?: player?.let{V(it.center.x,it.top-it.size.y*2.4)}
+                ?: playerCenter(f)
+            val origin=if(guide!=null && anchor!=null)aimPivot(guide,anchor)
+                else anchor ?: guide?.origin ?: V(f.width*.5,f.height*.32)
+            val targets=decision?.targets ?: StandingEnemies.find(f)
+            val suggestion=if(anchor==null || !o.advice)null else
+                WindowAdvisor.suggest(AimRequest(scene,origin,player,other,targets,o.reflections,o.policy))
+            Sample(f,decision?.renderScene(scene) ?: scene,guide,origin,Flight(scene,player,other,targets),suggestion)
         }
     }
-    val s=sample ?: return
-    val origin=s.ray?.origin ?: V(s.frame.width*.5,s.frame.height*.32)
+    val s=sample ?: return FrameImage(bitmap,null,null,null,o)
+    val origin=s.origin
     val initial=s.ray?.direction?.let{atan2(it.y,it.x).toFloat()} ?: 0f
     var angle by rememberSaveable(initial){mutableFloatStateOf(initial)}
     val trace=remember(s,angle,o.reflections){
-        Ricochet.trace(s.scene,Ray(origin,V(cos(angle.toDouble()),sin(angle.toDouble()))),o.reflections)
+        s.flight.solve(Ray(origin,V(cos(angle.toDouble()),sin(angle.toDouble()))),o.reflections)
     }
     val style=remember(trace,o.adaptive){Foreground.style(s.frame,trace,o.adaptive)}
     val drag=Modifier.pointerInput(s){
@@ -137,7 +150,11 @@ private fun InteractiveFrame(bitmap:Bitmap,o:Options){
             angle=atan2(change.position.y/size.height*s.frame.height-origin.y,change.position.x/size.width*s.frame.width-origin.x).toFloat()
         }
     }
-    FrameImage(bitmap,s.scene,trace,style,o,drag)
+    FrameImage(bitmap,s.scene,trace,style,o,drag,suggestion=s.suggestion)
+    s.suggestion?.let{advice->
+        val a=atan2(advice.ray.direction.y,advice.ray.direction.x)
+        TextButton({angle=a.toFloat()}){Text("采用建议方向 %.1f°".format(Math.toDegrees(a)))}
+    }
     RangeSetting("方向","${Math.toDegrees(angle.toDouble()).roundToInt()}°",angle,-PI.toFloat()..PI.toFloat()){angle=it}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
         val end=trace.points.last()
@@ -149,24 +166,24 @@ private fun InteractiveFrame(bitmap:Bitmap,o:Options){
 
 @Composable
 fun FrameImage(bitmap:Bitmap,scene:Scene?,trace:Trace?,style:PathStyle?,o:Options,
-               modifier:Modifier=Modifier,showVideo:Boolean=true) {
+               modifier:Modifier=Modifier,showVideo:Boolean=true,suggestion:Suggestion?=null) {
     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
         Box(Modifier.heightIn(max=420.dp).aspectRatio(bitmap.width.toFloat()/bitmap.height).then(modifier)){
             if(showVideo)Image(bitmap.asImageBitmap(),"关卡画面",Modifier.matchParentSize())
             else Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceContainer))
-            if(scene!=null)PathLayer(scene,trace,style,o,Modifier.matchParentSize())
+            if(scene!=null)PathLayer(scene,trace,style,o,Modifier.matchParentSize(),suggestion)
         }
     }
 }
 
 @Composable
-fun PathLayer(scene:Scene?,trace:Trace?,style:PathStyle?,o:Options,modifier:Modifier){
+fun PathLayer(scene:Scene?,trace:Trace?,style:PathStyle?,o:Options,modifier:Modifier,suggestion:Suggestion?=null){
     val outline=MaterialTheme.colorScheme.tertiary
     Canvas(modifier){
         if(scene==null)return@Canvas
         fun at(p:V)=Offset((p.x*size.width/scene.width).toFloat(),(p.y*size.height/scene.height).toFloat())
         if(o.walls)for(e in scene.edges)drawLine(outline,at(e.a),at(e.b),1.dp.toPx())
-        if(trace==null || style==null)return@Canvas
+        if(trace!=null && style!=null){
         for(seg in style.segments){
             drawLine(Color(seg.ink.outline).copy(alpha=o.opacity),at(seg.a),at(seg.b),(o.width+2.4f).dp.toPx(),StrokeCap.Round)
             drawLine(Color(seg.ink.fill).copy(alpha=o.opacity),at(seg.a),at(seg.b),o.width.dp.toPx(),StrokeCap.Round)
@@ -177,5 +194,10 @@ fun PathLayer(scene:Scene?,trace:Trace?,style:PathStyle?,o:Options,modifier:Modi
         }
         drawCircle(Color(style.end.outline),7.dp.toPx(),at(trace.points.last()))
         drawCircle(Color(style.end.fill),5.dp.toPx(),at(trace.points.last()))
+        }
+        suggestion?.strokes(scene){a,b->
+            drawLine(Color(Foreground.cyan.outline),at(a),at(b),3.5.dp.toPx(),StrokeCap.Round)
+            drawLine(Color(Foreground.cyan.fill),at(a),at(b),2.dp.toPx(),StrokeCap.Round)
+        }
     }
 }

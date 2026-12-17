@@ -163,6 +163,9 @@ private fun jitteredVideoCadence() {
 }
 
 fun main(args:Array<String>) {
+    adviceChecks(File("build/checks/advice"))
+    labChecks()
+    System.getProperty("obstruction")?.let { obstructionChecks(File(it)) }
     System.getProperty("incident")?.let { incidentChecks(File(it)) }
     occludedStrip()
     cornerCrossing()

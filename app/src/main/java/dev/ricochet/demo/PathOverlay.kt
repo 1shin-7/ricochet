@@ -30,6 +30,14 @@ internal class PathOverlay(context:android.content.Context):View(context){
             paint.style=Paint.Style.FILL;paint.color=ink.outline;c.drawCircle(end.x.toFloat(),end.y.toFloat(),radius+2f,paint)
             paint.color=ink.fill;c.drawCircle(end.x.toFloat(),end.y.toFloat(),radius,paint)
         }
+        d.suggestion?.let{advice->
+            paint.style=Paint.Style.STROKE
+            paint.alpha=255
+            advice.strokes(scene){a,b->
+                paint.color=Foreground.cyan.outline;paint.strokeWidth=options.width+3f;line(a,b)
+                paint.color=Foreground.cyan.fill;paint.strokeWidth=options.width+1f;line(a,b)
+            }
+        }
         c.restore()
         if(d.sink!==EventSink.NONE){
             val end=System.nanoTime()
