@@ -17,19 +17,19 @@ object GridScene {
         return walls>=27&&sky>=20
     }
     /** Cheap strong-color fingerprint; unknown (glow, mortar, sprite) pixels are ignored. */
-    fun probe(f:Frame, ignore:Bounds?=null):ByteArray {
+    fun probe(f:Frame, ignore:Bounds?=null, second:Bounds?=null):ByteArray {
         val dx=f.width*558.0/706/NX;val left=f.width*74.0/706;val top=f.height*1242.0/1536-dx*NY
         val out=ByteArray(NX*NY*4);val offsets=doubleArrayOf(.5,.18,.82,.5,.5,.82,.18,.5)
         // Four probes in the interior of the four possible triangular faces.
         for(y in 0 until NY)for(x in 0 until NX)for(k in 0..3){
             val u=left+(x+offsets[2*k])*dx;val v=top+(y+offsets[2*k+1])*dx
-            if(ignore?.contains(u,v)==true)continue
+            if(ignore?.contains(u,v)==true || second?.contains(u,v)==true)continue
             val c=pixel(f,u,v)
             out[(y*NX+x)*4+k]=if(isBrick(c))1 else if(isSky(c))2 else 0
         };return out
     }
     fun build(f:Frame, fusion:GridFusion?=null, cache:SceneCache?=null, ignore:Bounds?=null,
-              only:IntArray?=null, report:((GridReport)->Unit)?=null):Scene? {
+              only:IntArray?=null, second:Bounds?=null, report:((GridReport)->Unit)?=null):Scene? {
         if(!matches(f))return null
         val dx=f.width*558.0/706/NX; val dy=dx
         val left=f.width*74.0/706;val bottom=f.height*1242.0/1536;val top=bottom-dy*NY
@@ -44,7 +44,8 @@ object GridScene {
         for(i in sample){
             val x=i%NX
             val y=i/NX
-            if(ignore?.contains(left+(x+.5)*dx,top+(y+.5)*dy)==true){
+            if(ignore?.contains(left+(x+.5)*dx,top+(y+.5)*dy)==true ||
+                second?.contains(left+(x+.5)*dx,top+(y+.5)*dy)==true){
                 cells[i]=0
                 confidence[i]=1.0
                 continue
@@ -60,7 +61,7 @@ object GridScene {
                         brick -> {bricks++;1.0}
                         glow -> {uncertain++;0.0}
                         isSky(c) -> {sky++;-1.6}
-                        else -> -.50
+                        else -> 0.0
                     }
                 }
             }
@@ -70,17 +71,30 @@ object GridScene {
             // The guide can cover the middle of a one-cell shelf. Use visible material
             // within this tile, never the empty rows above and below it.
             cells[i]=when {
-                occluded[i]>.06 && bricks>sampled*.32 && sky<sampled*.04 -> 15
-                occluded[i]>.06 && sky>sampled*.32 && bricks<sampled*.04 -> 0
+                (occluded[i]>.06 || confidence[i]<.70) && sky<sampled*.04 && bricks>sampled*.32 -> 15
+                (occluded[i]>.06 || confidence[i]<.70) && bricks<sampled*.32 -> 0
                 else -> patterns.maxByOrNull{pat->scores.indices.sumOf{k->if(pat and (1 shl k)!=0)scores[k]-1.2 else -scores[k]}}!!
             }
         }
         val repaired=cells.copyOf()
+        // A partial observation can extend a visible brick strip. A group of equally
+        // uncertain sprite pixels cannot seed its own island on the first map.
+        if(only==null) for(i in sample){
+            if(cells[i]==0 || confidence[i]>=.70)continue
+            val x=i%NX
+            val y=i/NX
+            var support=false
+            for(row in max(0,y-2)..min(NY-1,y+2))for(col in max(0,x-2)..min(NX-1,x+2)){
+                val j=row*NX+col
+                if((col==x || row==y) && confidence[j]>=.70 && cells[j]!=0)support=true
+            }
+            if(!support)repaired[i]=0
+        }
         // Isolated partial tiles are commonly character pixels; retain legitimate full single bricks.
         for(y in 0 until NY)for(x in 0 until NX){val i=y*NX+x;if(repaired[i] in listOf(3,6,9,12)){
             var adjacent=false;for(oy in -1..1)for(ox in -1..1){if(ox==0&&oy==0)continue;val xx=x+ox;val yy=y+oy;if(xx !in 0 until NX||yy !in 0 until NY||repaired[yy*NX+xx]!=0)adjacent=true};if(!adjacent)repaired[i]=0
         }}
-        val stable=fusion?.observe(repaired,occluded,sample)?:repaired
+        val stable=fusion?.observe(repaired,occluded,sample,confidence)?:repaired
         if(report!=null)report(GridReport(sample,repaired,stable,occluded,confidence,fusion?.pending() ?: intArrayOf()))
         cache?.get(f.width,f.height,stable)?.let{return it}
         // Unit lattice with integer coordinates: exact edge cancellation and 45-degree diagonals.

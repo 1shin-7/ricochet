@@ -24,13 +24,14 @@ class GridFusion {
     internal fun baseline(only: IntArray?) = if (only == null) null else stable.copyOf()
     internal fun pending() = retry.indices.filter { retry[it] }.toIntArray()
 
-    fun update(cells:IntArray, occlusion:DoubleArray?=null):IntArray =
-        observe(cells, occlusion ?: DoubleArray(cells.size), IntArray(cells.size){it})
+    fun update(cells:IntArray, occlusion:DoubleArray?=null, coverage:DoubleArray?=null):IntArray =
+        observe(cells, occlusion ?: DoubleArray(cells.size), IntArray(cells.size){it}, coverage)
 
-    internal fun observe(cells:IntArray, occlusion:DoubleArray, sampled:IntArray):IntArray {
+    internal fun observe(cells:IntArray, occlusion:DoubleArray, sampled:IntArray, coverage:DoubleArray?):IntArray {
+        fun reliable(i:Int) = occlusion[i]<=.06 && (coverage==null || coverage[i]>=.70)
         val full = sampled.size == cells.size
         if (stable.size != cells.size || (full && sampled.count {
-                known[it] && occlusion[it] <= .06 && stable[it] != cells[it]
+                known[it] && reliable(it) && stable[it] != cells[it]
             } > cells.size * .09)) {
             reset()
             stable = cells.copyOf()
@@ -41,7 +42,7 @@ class GridFusion {
         }
         for (i in sampled) {
             val value = cells[i]
-            if (occlusion[i] > .06) {
+            if (!reliable(i)) {
                 retry[i] = !known[i] || stable[i] != value || votes[i] > 0
                 continue
             }
@@ -79,7 +80,7 @@ data class GridReport(
         append("index:observed/resolved/glow%/coverage% ")
         for (i in sampled) {
             append(i).append(':')
-            if (occlusion[i] > .06) append('?')
+            if (occlusion[i] > .06 || confidence[i]<.70) append('?')
             append(observed[i]).append('/').append(resolved[i]).append('/')
             append((occlusion[i]*100).toInt()).append('/').append((confidence[i]*100).toInt()).append(' ')
         }

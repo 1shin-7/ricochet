@@ -93,7 +93,7 @@ fun occludedStrip() {
 }
 
 /** Decode only selected samples from the original phone capture using their logged PTS. */
-private class PhoneCapture(val zip:ZipFile) {
+private class PhoneCapture(val zip:ZipFile, expected:Int=7328, frames:Int=10882) {
     val video=mutableListOf<VideoSample>()
     val events=mutableListOf<Event>()
     init {
@@ -103,11 +103,11 @@ private class PhoneCapture(val zip:ZipFile) {
             check(Records.scan(stream){e->
                 replay.register(e)
                 if(e.kind==Kind.ENCODED)video.add(VideoSample.from(e))
-                if(e.kind in setOf(Kind.MAP_REQUEST,Kind.SHOT,Kind.DRAW,Kind.ANALYSIS))events.add(e)
+                if(e.kind in setOf(Kind.MAP_REQUEST,Kind.SHOT,Kind.DRAW,Kind.ANALYSIS,Kind.GRID))events.add(e)
                 replay.compare(e)?.let{error->check(error==0.0);paths++}
             })
         }
-        check(paths==7328 && video.size==10882){"Expected the four-level 0.4.1 capture"}
+        check(paths==expected && video.size==frames){"Unexpected phone capture"}
         println("Old dump: $paths exact replays, ${video.size} encoded frames")
     }
     fun snapshot(id:Int):Frame {
@@ -125,7 +125,7 @@ private class PhoneCapture(val zip:ZipFile) {
             val decoder=ProcessBuilder("ffmpeg","-nostdin","-v","error","-ss",
                 (maxOf(0L,first.ptsUs-250)/1e6).toString(),"-i",tmp.path,"-an",
                 "-vf","scale=706:1537:flags=bilinear","-fps_mode","passthrough",
-                "-frames:v",samples.size.toString(),"-pix_fmt","bgra","-f","rawvideo","-")
+                "-frames:v",samples.size.toString(),"-enc_time_base","1:1000000","-pix_fmt","bgra","-f","rawvideo","-")
                 .redirectError(ProcessBuilder.Redirect.INHERIT).start()
             try {
                 decoder.inputStream.buffered().use{input->
@@ -143,6 +143,46 @@ private class PhoneCapture(val zip:ZipFile) {
             }finally{decoder.destroy()}
         }finally{tmp.delete()}
     }
+}
+
+fun obstructionChecks(file:File) = ZipFile(file).use{zip->
+    val capture=PhoneCapture(zip,4798,6024)
+    val shot=capture.events.single{it.kind==Kind.SHOT && it.stamp.id==2965L}.decision!!
+    fun window(start:Long, fusion:GridFusion):Scene {
+        var scene:Scene?=null
+        capture.frames(start,start+110_000){_,f->scene=GridScene.build(f,fusion)}
+        return checkNotNull(scene)
+    }
+    val state=GridFusion()
+    val clean=window(3_000_000,state)
+    fun hits(scene:Scene)=Ricochet.trace(scene,shot.aim!!,shot.limit).points
+    val reference=hits(clean)
+    check(abs(reference[2].y-935.91)<1 && reference[3].x<450 && reference[3].y<630)
+    val covered=hits(window(51_700_000,state))
+    val ceiling=window(94_510_000,state)
+    fun up(sc:Scene,x:Double)=Ricochet.trace(sc,Ray(V(x,300.0),V(0.0,-1.0)),0).points.last().y
+    val holes=(0..19).count{val x=74+(it+.5)*27.9;abs(up(ceiling,x)-up(clean,x))>1}
+    val foot=Ricochet.trace(ceiling,Ray(V(440.0,1135.0),V(0.0,1.0)),0).points.last()
+    val cold=window(21_273_000,GridFusion())
+    val floating=Ricochet.trace(cold,Ray(V(480.0,980.0),V(0.0,1.0)),0).points.last()
+    val offset=(covered.last()-reference.last()).length()
+    val votes=GridFusion()
+    votes.update(IntArray(12){15})
+    var resolved=15
+    var observed=0
+    for(e in capture.events.filter { it.kind==Kind.GRID && it.stamp.us in 41_600_000..42_110_000 }) {
+        val parts=e.note.split(" ").firstOrNull{it.startsWith("635:")}?.substringAfter(':')?.split('/') ?: continue
+        val cells=IntArray(12){15}
+        cells[0]=parts[0].removePrefix("?").toInt()
+        if(cells[0]==12)observed++
+        val glow=DoubleArray(12)
+        glow[0]=parts[2].toDouble()/100
+        val usable=DoubleArray(12){1.0}
+        usable[0]=parts[3].toDouble()/100
+        resolved=votes.update(cells,glow,usable)[0]
+    }
+    println("Obstruction #2965 mask=$resolved offset=$offset ceiling holes=$holes foot=$foot cold=$floating")
+    check(observed>=3 && resolved==15 && offset<1 && holes==0 && abs(foot.y-1159.11)<1 && abs(floating.y-1159.11)<1)
 }
 
 fun incidentChecks(file:File) = ZipFile(file).use{zip->

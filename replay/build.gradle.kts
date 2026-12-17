@@ -20,6 +20,7 @@ val regression by tasks.registering(JavaExec::class) {
     providers.gradleProperty("frames").orNull?.let { args(it) }
     providers.gradleProperty("transitions").orNull?.let { systemProperty("transitions",it) }
     providers.gradleProperty("incident").orNull?.let { systemProperty("incident",it) }
+    providers.gradleProperty("obstruction").orNull?.let { systemProperty("obstruction",it) }
     providers.gradleProperty("fullCapture").orNull?.let { systemProperty("fullCapture",it) }
 }
 val samples = rootProject.fileTree("app/src/main/assets") { include("*.jpg") } +
