@@ -18,6 +18,7 @@ val regression by tasks.registering(JavaExec::class) {
     workingDir = rootProject.projectDir
     mainClass.set("ChecksKt")
     providers.gradleProperty("frames").orNull?.let { args(it) }
+    providers.gradleProperty("transitions").orNull?.let { systemProperty("transitions",it) }
 }
 val samples = rootProject.fileTree("app/src/main/assets") { include("*.jpg") } +
     rootProject.fileTree("tools/fixtures") { include("*.png") }

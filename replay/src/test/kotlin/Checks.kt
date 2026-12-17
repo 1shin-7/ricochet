@@ -106,8 +106,26 @@ private fun moving(dir:File, out:File) {
     check(path.points[2].y<path.points[1].y)
 }
 
+private fun transitions(dir:File) {
+    val starts=mutableListOf<Int>()
+    val ends=mutableListOf<Int>()
+    val engine=FrameAnalyzer(EventSink { e->
+        if(e.kind==Kind.TRANSITION) {
+            (if(e.note=="enter")starts else ends).add(e.stamp.id.toInt())
+        }
+        if(starts.size>ends.size)check(e.kind!=Kind.MAP_REQUEST && e.decision?.trace==null)
+    })
+    val files=dir.listFiles()!!.filter{it.extension=="jpg"}.sorted()
+    files.forEachIndexed{i,file->engine.analyze(read(file),Stamp(i.toLong(),i*100_000L),6)}
+    println("Transition windows $starts to $ends")
+    check(starts.size==2 && ends.size==2)
+    check(starts[0] in 12..20 && starts[1] in 81..90)
+    check(ends[0] in 24..31 && ends[1] in 93..102)
+}
+
 fun main(args:Array<String>) {
     val output=File("build/checks").apply{mkdirs()}
     roundTrip(output.resolve("io").apply{mkdirs()})
+    System.getProperty("transitions")?.let{transitions(File(it))}
     args.firstOrNull()?.let{moving(File(it),output.resolve("level185").apply{mkdirs()})}
 }

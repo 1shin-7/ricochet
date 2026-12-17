@@ -17,6 +17,7 @@ class FrameAnalyzer(
     private var fusion=GridFusion()
     private var gate=SceneGate()
     private val filter=AimFilter()
+    private val curtain=TransitionGate()
     private var scene:Scene?=null
     private var model=0L
     private var epoch=0
@@ -124,7 +125,18 @@ class FrameAnalyzer(
         val started=System.nanoTime()
         drain(at)
         val now=at.us/1000
-        if(!GridScene.matches(f)){
+        val game=GridScene.matches(f)
+        val wasActive=curtain.active
+        val suspended=curtain.update(f,at.us,game)
+        if(wasActive!=suspended) {
+            sink.accept(Event(at,Kind.TRANSITION,if(suspended)"enter" else "exit"))
+            if(suspended)reset(at,"transition")
+        }
+        if(suspended){
+            sink.accept(Event(at,Kind.ANALYSIS,"transition ${curtain.score}"))
+            return null
+        }
+        if(!game){
             if(visible)reset(at,"game hidden")
             sink.accept(Event(at,Kind.ANALYSIS,"outside game"))
             return null
