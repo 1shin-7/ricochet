@@ -1,7 +1,6 @@
 package dev.ricochet.core
 
 import kotlin.math.*
-import java.util.ArrayDeque
 
 /** Grid calibration for the observed portrait game. No per-level geometry is hard-coded. */
 object GridScene {
@@ -29,42 +28,60 @@ object GridScene {
             out[(y*NX+x)*4+k]=if(isBrick(c))1 else if(isSky(c))2 else 0
         };return out
     }
-    fun build(f:Frame, fusion:GridFusion?=null, cache:SceneCache?=null, ignore:Bounds?=null):Scene? {
+    fun build(f:Frame, fusion:GridFusion?=null, cache:SceneCache?=null, ignore:Bounds?=null,
+              only:IntArray?=null, report:((GridReport)->Unit)?=null):Scene? {
         if(!matches(f))return null
         val dx=f.width*558.0/706/NX; val dy=dx
         val left=f.width*74.0/706;val bottom=f.height*1242.0/1536;val top=bottom-dy*NY
         val patterns=intArrayOf(0,15,3,6,12,9)
-        val cells=IntArray(NX*NY);val occluded=DoubleArray(cells.size)
+        val cells=fusion?.baseline(only) ?: IntArray(NX*NY)
+        val occluded=DoubleArray(cells.size)
+        val confidence=DoubleArray(cells.size)
+        val sample=only ?: IntArray(cells.size){it}
         val corners=arrayOf(V(0.0,0.0),V(1.0,0.0),V(1.0,1.0),V(0.0,1.0))
         val center=V(.5,.5)
         val samples=Array(4){k->buildList{for(i in 1..11)for(j in 1..11){val u=i/13.0;val v=j/13.0;if(u+v<=.93)add(corners[k]*u+corners[(k+1)%4]*v+center*(1-u-v))}}}
-        for(y in 0 until NY)for(x in 0 until NX){
-            if(ignore?.contains(left+(x+.5)*dx,top+(y+.5)*dy)==true)continue
+        for(i in sample){
+            val x=i%NX
+            val y=i/NX
+            if(ignore?.contains(left+(x+.5)*dx,top+(y+.5)*dy)==true){
+                cells[i]=0
+                confidence[i]=1.0
+                continue
+            }
             val scores=DoubleArray(4);var uncertain=0;var sampled=0
+            var bricks=0;var sky=0
             for(k in 0..3){
                 for(p in samples[k]){val c=pixel(f,left+(x+p.x)*dx,top+(y+p.y)*dy)
                     val r=c ushr 16 and 255;val g=c ushr 8 and 255;val b=c and 255
                     val brick=isBrick(c);val glow=r>170&&g>105&&r-b>65&&b<155&&!brick
-                    sampled++;if(glow)uncertain++
-                    scores[k]+=if(brick)1.0 else if(isSky(c))-1.6 else if(glow)0.0 else -.50
+                    sampled++
+                    scores[k]+=when {
+                        brick -> {bricks++;1.0}
+                        glow -> {uncertain++;0.0}
+                        isSky(c) -> {sky++;-1.6}
+                        else -> -.50
+                    }
                 }
             }
             // Fit only admissible grid shapes. Small orange sprite details are not solid cells.
-            occluded[y*NX+x]=uncertain.toDouble()/sampled
-            cells[y*NX+x]=patterns.maxByOrNull{pat->scores.indices.sumOf{k->if(pat and (1 shl k)!=0)scores[k]-1.2 else -scores[k]}}!!
+            occluded[i]=uncertain.toDouble()/sampled
+            confidence[i]=(bricks+sky).toDouble()/sampled
+            // The guide can cover the middle of a one-cell shelf. Use visible material
+            // within this tile, never the empty rows above and below it.
+            cells[i]=when {
+                occluded[i]>.06 && bricks>sampled*.32 && sky<sampled*.04 -> 15
+                occluded[i]>.06 && sky>sampled*.32 && bricks<sampled*.04 -> 0
+                else -> patterns.maxByOrNull{pat->scores.indices.sumOf{k->if(pat and (1 shl k)!=0)scores[k]-1.2 else -scores[k]}}!!
+            }
         }
-        // Repair guide/reticle occlusions only when both opposite neighbors agree.
         val repaired=cells.copyOf()
-        for(y in 1 until NY-1)for(x in 0 until NX){val i=y*NX+x;if(occluded[i]>.16){
-            val v1=cells[i-NX];val v2=cells[i+NX];val h1=if(x>0)cells[i-1] else -1;val h2=if(x<NX-1)cells[i+1] else -1
-            if(v1==v2&&(v1==0||v1==15))repaired[i]=v1
-            else if(h1==h2&&(h1==0||h1==15))repaired[i]=h1
-        }}
         // Isolated partial tiles are commonly character pixels; retain legitimate full single bricks.
         for(y in 0 until NY)for(x in 0 until NX){val i=y*NX+x;if(repaired[i] in listOf(3,6,9,12)){
             var adjacent=false;for(oy in -1..1)for(ox in -1..1){if(ox==0&&oy==0)continue;val xx=x+ox;val yy=y+oy;if(xx !in 0 until NX||yy !in 0 until NY||repaired[yy*NX+xx]!=0)adjacent=true};if(!adjacent)repaired[i]=0
         }}
-        val stable=fusion?.update(repaired,occluded)?:repaired
+        val stable=fusion?.observe(repaired,occluded,sample)?:repaired
+        if(report!=null)report(GridReport(sample,repaired,stable,occluded,confidence,fusion?.pending() ?: intArrayOf()))
         cache?.get(f.width,f.height,stable)?.let{return it}
         // Unit lattice with integer coordinates: exact edge cancellation and 45-degree diagonals.
         data class P(val x:Int,val y:Int)
@@ -90,31 +107,6 @@ object GridScene {
     }
 }
 
-class GridFusion {
-    private val history=ArrayDeque<IntArray>()
-    private var stable:IntArray?=null
-    var generation=0L;private set
-    fun reset(){history.clear();stable=null;generation++}
-    fun update(cells:IntArray,occlusion:DoubleArray?=null):IntArray {
-        val old=stable
-        if(old==null||old.size!=cells.size||cells.indices.count{old[it]!=cells[it]}>cells.size*.09){reset();stable=cells.copyOf()}
-        val observation=cells.copyOf()
-        val base=stable!!
-        if(occlusion!=null && base===old) {
-            // A reticle also covers tiles adjacent to its bright center.
-            for(i in cells.indices)if(cells[i]!=base[i]) {
-                val width=20
-                if((-2..2).any{dy->(-2..2).any{dx->
-                    val j=i+dy*width+dx
-                    j in cells.indices && i%width+dx in 0 until width && occlusion[j]>.06
-                }})observation[i]=base[i]
-            }
-        }
-        history.addLast(observation);while(history.size>5)history.removeFirst()
-        if(history.size>=3){val result=stable!!.copyOf();for(i in cells.indices){val counts=history.groupingBy{it[i]}.eachCount();val winner=counts.maxByOrNull{it.value}!!;if(winner.value>=3)result[i]=winner.key};stable=result}
-        return stable!!.copyOf()
-    }
-}
 
 /** Circular filter: deadband for stationary aim, fast response for deliberate rotation. */
 class AimFilter {
@@ -153,7 +145,9 @@ class SceneGate {
     private var lastCheck=0L
     private var lastBuild=0L
     private var settle=0
-    fun reset(){reference=null;previousChanges=null;lastCheck=0;lastBuild=0;settle=0}
+    private var uncertain=intArrayOf()
+    private var lastRetry=0L
+    fun reset(){reference=null;previousChanges=null;lastCheck=0;lastBuild=0;settle=0;uncertain=intArrayOf();lastRetry=0}
     var changeCount=0;private set
     fun shouldBuild(now:Long,probe:ByteArray)=reason(now,probe)!="stable"
     fun reason(now:Long,probe:ByteArray):String {
@@ -169,7 +163,23 @@ class SceneGate {
         if(old!=null)changeCount=changes.indices.count{changes[it]&&old[it]}
         val changed=changeCount>=4
         if(changed)settle=0
-        return if(changed)"persistent changes" else "stable"
+        if(changed)return "persistent changes"
+        if(now-lastRetry>=180 && uncertain.any{i-> (0..3).count{probe[i*4+it].toInt()!=0}>=2})
+            return "resample"
+        return "stable"
     }
-    fun committed(now:Long,probe:ByteArray){reference=probe.copyOf();previousChanges=null;lastBuild=now;settle++}
+    fun resample()=uncertain.copyOf()
+    fun committed(now:Long,probe:ByteArray,pending:IntArray=intArrayOf(),subset:IntArray?=null){
+        lastRetry=now
+        uncertain=pending
+        if(subset==null){
+            reference=probe.copyOf()
+            lastBuild=now
+            settle++
+        }else{
+            val base=reference ?: return
+            for(i in subset)probe.copyInto(base,i*4,i*4,i*4+4)
+        }
+        previousChanges=null
+    }
 }

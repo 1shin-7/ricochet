@@ -85,8 +85,8 @@ object Vision {
     }
     // Detect individual dashes rather than treating all yellow pixels as one line.
     // The guide can extend below the playable area; bullet trails and HUD icons are not guides.
-    fun aim(f:Frame):Ray? = dashAim(f) ?: houghAim(f)
-    fun fallbackAim(f:Frame):Ray? = houghAim(f)?.let{refineAim(f,it)}
+    fun aim(f:Frame,evidence:AimEvidence?=null):Ray? = dashAim(f,evidence) ?: houghAim(f,evidence)
+    fun fallbackAim(f:Frame,evidence:AimEvidence?=null):Ray? = houghAim(f,evidence)?.let{refineAim(f,it)}
     // Half-resolution acquisition, followed by full-resolution centerline regression.
     // The expensive global Hough fallback is scheduled independently by the host.
     fun fastAim(f:Frame, scratch:IntArray, evidence:AimEvidence?=null):Ray? {
@@ -177,7 +177,7 @@ object Vision {
         val center=mean+d*((first.center-mean).dot(d))
         return Ray(center-d*(first.half+2*scale),d)
     }
-    private fun houghAim(f:Frame):Ray? {
+    private fun houghAim(f:Frame,evidence:AimEvidence?=null):Ray? {
         val scale=f.width/706.0; val step=max(1,(2*scale).roundToInt()); val points=ArrayList<V>();val greens=ArrayList<V>()
         for(y in (f.height*.047).toInt() until (f.height*.925).toInt() step step)for(x in 0 until f.width step step){
             val c=f.pixels[y*f.width+x];val r=red(c);val g=green(c);val b=blue(c)
@@ -208,6 +208,7 @@ object Vision {
         val centers=good.map{(it.first+it.second)/2};if(centers.zipWithNext().count{(l,r)->val gap=(r-l)/26;abs(gap-round(gap))<.24&&gap>.7}<2)return null
         val low=mean+d*t.first();val high=mean+d*t.last();val anchor=anchors.minByOrNull{min((it-low).length(),(it-high).length())}?:return null
         if(abs((anchor-mean).cross(d))>90)return null
+        evidence?.anchor=anchor*scale
         if((anchor-low).length()>(anchor-high).length())d=d*(-1.0)
         val first=if((low-mean).dot(d)<(high-mean).dot(d))low else high
         // If near-muzzle dashes were occluded, estimate the origin on the fitted ray near the player.

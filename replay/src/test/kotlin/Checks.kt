@@ -163,6 +163,9 @@ private fun jitteredVideoCadence() {
 }
 
 fun main(args:Array<String>) {
+    System.getProperty("incident")?.let { incidentChecks(File(it)) }
+    occludedStrip()
+    cornerCrossing()
     jitteredVideoCadence()
     val output=File("build/checks").apply{mkdirs()}
     missingVideoFrame(output.resolve("sparse").apply{mkdirs()})

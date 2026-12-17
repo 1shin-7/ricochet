@@ -17,6 +17,7 @@ class FrameAnalyzer(
     private var fusion=GridFusion()
     private var gate=SceneGate()
     private val filter=AimFilter()
+    private val corners=CornerGuard()
     private val curtain=TransitionGate()
     private var scene:Scene?=null
     private var model=0L
@@ -34,7 +35,7 @@ class FrameAnalyzer(
     private var scratch=IntArray(0)
     private var mapPixels=IntArray(0)
     private var searchPixels=IntArray(0)
-    private data class Candidate(val stamp:Stamp,val body:Platform?,val ray:Ray)
+    private data class Candidate(val stamp:Stamp,val body:Platform?,val ray:Ray,val anchor:V?)
 
     private fun drain(at:Stamp) {
         while(true) (pending.poll() ?: return)(at)
@@ -49,6 +50,7 @@ class FrameAnalyzer(
         lastProbe=-100
         nextSearch=0
         filter.reset()
+        corners.reset()
         tracker.reset()
         lastGood=null
         previous=null
@@ -62,6 +64,7 @@ class FrameAnalyzer(
     private fun requestMap(f:Frame, at:Stamp, mask:Bounds?, probe:ByteArray, reason:String) {
         val token=epoch
         val state=fusion
+        val subset=if(reason=="resample")gate.resample() else null
         val size=f.width*f.height
         if(mapPixels.size!=size)mapPixels=IntArray(size)
         val input=Frame(f.width,f.height,f.pixels.copyInto(mapPixels,0,0,size))
@@ -71,7 +74,14 @@ class FrameAnalyzer(
             val start=System.nanoTime()
             val generation=state.generation
             val before=cache.hits
-            val result=runCatching { GridScene.build(input,state,cache,mask) }
+            var pendingTiles=intArrayOf()
+            var details:String?=null
+            val result=runCatching {
+                GridScene.build(input,state,cache,mask,subset){ report ->
+                    pendingTiles=report.pending
+                    if(sink!==EventSink.NONE)details=report.describe()
+                }
+            }
             val cost=(System.nanoTime()-start)/1000
             pending.add { applied ->
                 mapBusy=false
@@ -86,7 +96,8 @@ class FrameAnalyzer(
                             scene=built
                             sink.accept(Event(applied,Kind.MODEL,"static",at.id,model,scene=built))
                         }
-                        gate.committed(at.us/1000,probe)
+                        gate.committed(at.us/1000,probe,pendingTiles,subset)
+                        details?.let{sink.accept(Event(applied,Kind.GRID,it,at.id,model))}
                         if(cache.hits>before)"cache hit" else "rebuilt"
                     }
                 }
@@ -104,7 +115,8 @@ class FrameAnalyzer(
         sink.accept(Event(at,Kind.FALLBACK_REQUEST))
         search.execute {
             val start=System.nanoTime()
-            val result=runCatching { Vision.fallbackAim(input) }
+            val evidence=AimEvidence()
+            val result=runCatching { Vision.fallbackAim(input,evidence) }
             val elapsed=(System.nanoTime()-start)/1000
             pending.add { applied ->
                 searchBusy=false
@@ -115,7 +127,7 @@ class FrameAnalyzer(
                     ray==null -> "no line"
                     applied.us-at.us>55_000 -> "expired"
                     at.id<(lastGood?.source ?: 0) -> "superseded"
-                    else -> { fallback=Candidate(at,body,ray); "candidate" }
+                    else -> { fallback=Candidate(at,body,ray,evidence.anchor); "candidate" }
                 }
                 if(token==epoch)nextSearch=at.us+if(ray==null)65_000 else 12_000
                 sink.accept(Event(applied,Kind.FALLBACK_RESULT,disposition,at.id,model,elapsed))
@@ -149,6 +161,7 @@ class FrameAnalyzer(
         val changed=body?.id!=prior?.id
         if(changed) {
             filter.reset()
+            corners.reset()
             lastGood=null
             fallback=null
             epoch++
@@ -183,6 +196,7 @@ class FrameAnalyzer(
                     source=candidate.stamp.id
                     val offset=if(body!=null && candidate.body!=null)body.center-candidate.body.center else V(0.0,0.0)
                     raw=candidate.ray.copy(origin=candidate.ray.origin+offset)
+                    evidence.anchor=candidate.anchor?.plus(offset)
                     "fallback"
                 }
             }
@@ -195,8 +209,9 @@ class FrameAnalyzer(
         if(fired) {
             val valid=last!=null && at.us-last.stamp.us<=100_000
             sink.accept(Event(at,Kind.SHOT,if(valid)"latched" else "no fresh aim",
-                if(valid)last!!.stamp.id else 0,if(valid)last!!.model else 0,decision=if(valid)last!!.decision else null))
+                if(valid)last.stamp.id else 0,if(valid)last.model else 0,decision=if(valid)last.decision else null))
             filter.reset()
+            corners.reset()
             lastGood=null
             raw=null
             mode="released"
@@ -204,10 +219,33 @@ class FrameAnalyzer(
         }
         if(body!=null && last!=null && at.us-last.stamp.us>45_000)filter.reset()
         val motion=if(body!=null && prior!=null && !changed)body.center-prior.center else null
-        val aim=filter.update(now,raw,motion)
-        if(raw==null && aim!=null && last!=null){source=last.source;mode="held $mode"}
+        val guide=filter.update(now,raw,motion)
+        if(raw==null && guide!=null && last!=null){
+            source=last.source
+            mode="held $mode"
+            evidence.anchor=last.decision?.anchor?.let{if(motion==null)it else it+motion}
+        }
         val current=scene
-        val path=if(current!=null && aim!=null && current.edges.size>=4)solver.solve(current,body,aim,limit) else null
+        val launch=if(current!=null && guide!=null)LaunchResolver.resolve(current,guide,evidence.anchor) else guide
+        if(sink!==EventSink.NONE && guide!=null && launch!=guide)
+            sink.accept(Event(at,Kind.LAUNCH,"guide=${guide.origin} origin=${launch?.origin} anchor=${evidence.anchor}",source,model))
+        val selected=if(current!=null && launch!=null && current.edges.size>=4){
+            val candidate=solver.solve(current,body,launch,limit)
+            if(body==null)corners.choose(current,launch,candidate,at.us,limit) else Selection(launch,candidate)
+        }else {corners.reset();null}
+        if(selected?.held==true && last!=null){
+            mode="corner hold"
+            source=last.source
+        }
+        if(selected?.diagnostic!=null && sink!==EventSink.NONE)
+            sink.accept(Event(at,Kind.CORNER,selected.diagnostic,source,model))
+        val aim=selected?.ray ?: launch
+        val path=selected?.trace
+        val before=last?.decision?.trace?.hits?.firstOrNull()
+        val after=path?.hits?.firstOrNull()
+        if(sink!==EventSink.NONE && before!=null && after!=null &&
+            (before.normal!=after.normal || (before.point-after.point).length()>f.width*.04))
+            sink.accept(Event(at,Kind.FIRST_HIT,"from=$before to=$after",last.stamp.id,model))
         val style=path?.let{Foreground.style(f,it,adaptive)}
         val decision=Decision(raw,aim,body,path,limit,ammo,evidence.anchor,evidence.coarse,
             evidence.candidates,evidence.inliers,if(sink===EventSink.NONE)byteArrayOf() else style?.pack() ?: byteArrayOf())
