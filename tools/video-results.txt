@@ -1,0 +1,23 @@
+tools/VideoRegression.kt:16:21: warning: unnecessary non-null assertion (!!) on a non-null receiver of type Scene
+        val sc=scene!!;val active=latch.update((i*1000L)/30,ammo,aim,sc,6)
+                    ^
+frame 1 ammo=2 aim=-49.894895909697794 active=0
+frame 2 ammo=2 aim=-49.89030589890789 active=0
+frame 3 ammo=2 aim=-49.96070719764845 active=0
+frame 4 ammo=2 aim=-50.01418151730401 active=0
+frame 5 ammo=2 aim=-50.06086254826658 active=0
+frame 6 ammo=2 aim=-50.05079385779771 active=0
+frame 7 ammo=2 aim=-50.049475281912905 active=0
+frame 8 ammo=2 aim=-50.04676589737069 active=0
+frame 9 ammo=1 aim=null active=1
+latched at frame 9: LatchedShot(timeMs=266, ray=Ray(origin=V(x=190.62645749822443, y=1119.7578795649015), direction=V(x=0.6421621356965816, y=-0.7665688432734564)), trace=Trace(points=[V(x=190.62645749822443, y=1119.7578795649015), V(x=240.0, y=1060.8191516954307), V(x=71.99999999999997, y=860.2723450385051), V(x=586.3166364290811, y=246.3166364290812), V(x=72.0, y=677.1646581973791), V(x=520.0, y=1052.4585920905963), V(x=357.0028671183941, y=1189.002867118394), V(x=552.0, y=956.2287462454049)], hits=[Hit(point=V(x=240.0, y=1060.8191516954307), normal=V(x=-1.0, y=-8.560755852531328E-17)), Hit(point=V(x=71.99999999999997, y=860.2723450385051), normal=V(x=1.0, y=-6.021548608136443E-17)), Hit(point=V(x=586.3166364290811, y=246.3166364290812), normal=V(x=-0.7071067811865474, y=0.7071067811865477)), Hit(point=V(x=72.0, y=677.1646581973791), normal=V(x=1.0, y=-6.021548608136443E-17)), Hit(point=V(x=520.0, y=1052.4585920905963), normal=V(x=-1.0, y=0.0)), Hit(point=V(x=357.0028671183941, y=1189.002867118394), normal=V(x=0.7071067811865478, y=-0.7071067811865475))], termination=reflection limit))
+frame 10 ammo=1 aim=null active=1
+frame 24: observed=V(x=224.0, y=682.0) segment=2 error=2.0387143520011617 px
+frame 27: observed=V(x=307.0, y=593.0) segment=2 error=8.511498266702278 px
+frame 30: observed=V(x=385.0, y=489.0) segment=2 error=1.5190059295874359 px
+frame 34: observed=V(x=458.0, y=399.0) segment=2 error=0.31606072414254766 px
+frame 38: observed=V(x=557.0, y=281.0) segment=2 error=0.20087725226688208 px
+frame 47: observed=V(x=332.0, y=456.0) segment=3 error=2.575780926223016 px
+frame 51: observed=V(x=228.0, y=544.0) segment=3 error=1.9025848306033828 px
+frame 55: observed=V(x=123.0, y=630.0) segment=3 error=3.404688557227235 px
+Mean residual=2.558651354844242 px; max=8.511498266702278 px

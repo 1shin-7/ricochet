@@ -12,11 +12,12 @@ private fun darkGreen(c:Int):Boolean {val r=red(c);val g=green(c);val b=blue(c);
 
 object Vision {
     // Downsample, fill decorative mortar, trace oriented grid edges, simplify to real wall segments.
-    fun scene(f:Frame):Scene {
+    fun scene(f:Frame, fusion:SceneFusion?=null):Scene {
         val step=max(2,(f.width/176.0).roundToInt()); val w=(f.width+step-1)/step;val h=(f.height+step-1)/step
         var mask=BooleanArray(w*h){i->val x=min(f.width-1,i%w*step+step/2);val y=min(f.height-1,i/w*step+step/2); y in (f.height*.047).toInt()..(f.height*.824).toInt() && brick(f.pixels[y*f.width+x])}
         // Close small holes horizontally and vertically, preserving separate one-brick gaps.
         fun morph(src:BooleanArray,r:Int,dilate:Boolean):BooleanArray=BooleanArray(src.size){i-> val x=i%w;val y=i/w; var v=!dilate; loop@for(dy in -r..r) for(dx in -r..r){ val xx=x+dx;val yy=y+dy; if(xx !in 0 until w || yy !in 0 until h)continue; if(src[yy*w+xx]==dilate){v=dilate;break@loop} };v}
+        mask=fusion?.merge(w,h,mask)?:mask
         mask=morph(morph(mask,2,true),2,false)
         mask=morph(morph(mask,2,false),2,true)
         // Reject small disconnected orange objects (characters, particles).
@@ -62,6 +63,7 @@ object Vision {
                 val t=med(path.filter{it.y<=minY+bh*.2}.map{it.y});val btm=med(path.filter{it.y>=maxY-bh*.2}.map{it.y})
                 if(r>l&&btm>t){val rect=listOf(V(l,t),V(r,t),V(r,btm),V(l,btm));poly=if(area>0)rect else rect.reversed()}
             }
+            poly=ConstrainedFit.fit(poly,path,step.toDouble())
             if(poly.size>=3)for(i in poly.indices){val p=poly[i];val t=poly[(i+1)%poly.size];if((p-t).length()>1)edges.add(Edge(p,t))}
         }
         return Scene(f.width,f.height,edges)

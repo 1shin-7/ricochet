@@ -16,4 +16,4 @@ object Session {
     fun save(context:Context,o:Options){options.value=o;context.getSharedPreferences("settings",0).edit().putInt("reflections",o.reflections).putFloat("width",o.width).putFloat("opacity",o.opacity).putBoolean("walls",o.walls).putBoolean("nodes",o.nodes).apply()}
 }
 fun Bitmap.frame():Frame {val data=IntArray(width*height);getPixels(data,0,width,0,0,width,height);return Frame(width,height,data)}
-data class RenderData(val scene:Scene,val trace:Trace?)
+data class RenderData(val scene:Scene,val trace:Trace?,val shots:List<Trace> = emptyList())

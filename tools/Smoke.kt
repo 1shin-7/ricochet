@@ -12,6 +12,15 @@ fun main(args:Array<String>){
     check((corner.points.last()-v(0,0)).length()<.001){corner}
     check(Ricochet.trace(scene,Ray(v(50,50),V(1.0,0.0)),2,12.0).points.last()==v(62,50))
     println("Geometry: horizontal, corner and range checks passed")
+    val noisy=listOf(v(0,1),v(100,0),v(101,100),v(0,99));val snapped=ConstrainedFit.fit(noisy,noisy,4.0)
+    check(snapped.indices.all { i -> val d=snapped[(i+1)%snapped.size]-snapped[i]; abs(d.x)<1e-6||abs(d.y)<1e-6 })
+    val fusion=SceneFusion();val base=BooleanArray(100){it<50};val noisyMask=base.copyOf().also{it[55]=true}
+    fusion.merge(10,10,base);fusion.merge(10,10,base);check(fusion.merge(10,10,noisyMask).contentEquals(base))
+    val generation=fusion.generation;fusion.merge(10,10,BooleanArray(100));check(fusion.generation>generation)
+    val latch=ShotLatch();val firstRay=Ray(v(50,50),V(1.0,0.0));val nextRay=Ray(v(50,50),V(0.0,1.0))
+    check(latch.update(0,6,firstRay,scene,3).isEmpty());check(latch.update(33,5,nextRay,scene,3).single().ray==firstRay)
+    check(latch.update(66,5,nextRay,scene,3).single().ray==firstRay);check(latch.update(2500,5,nextRay,scene,3).isEmpty())
+    println("Constrained fit, scene fusion, scene change reset and shot latch checks passed")
 
     for(file in args){val img=ImageIO.read(File(file));val f=Frame(img.width,img.height,img.getRGB(0,0,img.width,img.height,null,0,img.width)); val start=System.nanoTime(); val sc=Vision.scene(f);val aim=Vision.aim(f);check(sc.edges.size>10);check(aim!=null);val path=Ricochet.trace(sc,aim,5);println("${File(file).name}: ${sc.edges.size} edges, $aim, ${path.hits.size} reflections, ${path.termination}, ${(System.nanoTime()-start)/1e6} ms");check(path.points.size>1); println(path.points)
         val name=File(file).name
