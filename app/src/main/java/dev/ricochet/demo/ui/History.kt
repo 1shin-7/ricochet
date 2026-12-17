@@ -20,6 +20,10 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.input.*
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import dev.ricochet.demo.R
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
@@ -39,7 +43,9 @@ fun History(page:Page,wide:Boolean,items:List<Recording>,selected:Recording?,sto
             open:(Route)->Unit,back:()->Unit) {
     val scope=rememberCoroutineScope()
     val resolver=LocalContext.current.contentResolver
-    var query by rememberSaveable{mutableStateOf("")}
+    val search=rememberTextFieldState()
+    val searchBar=rememberSearchBarState()
+    val focus=LocalFocusManager.current
     var action by rememberSaveable{mutableStateOf<DumpAction?>(null)}
     var target by rememberSaveable{mutableStateOf("")}
     var feedback by rememberSaveable{mutableStateOf("")}
@@ -75,8 +81,27 @@ fun History(page:Page,wide:Boolean,items:List<Recording>,selected:Recording?,sto
         if(feedback.isNotBlank() && action==null)Text(feedback,Modifier.padding(horizontal=20.dp))
         Row(Modifier.weight(1f)){
             if(page==Page.Dumps || wide)Column(if(wide && selected!=null)Modifier.weight(1f) else Modifier.fillMaxWidth()){
-                OutlinedTextField(query,{query=it},label={Text("搜索转储")},singleLine=true,
-                    modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp))
+                val query=search.text.toString()
+                // Results stay in this list. The collapsed SearchBar host disables the IME.
+                Surface(
+                    modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
+                    shape=SearchBarDefaults.inputFieldShape,
+                    color=SearchBarDefaults.colors().containerColor
+                ){
+                    SearchBarDefaults.InputField(
+                        textFieldState=search,
+                        searchBarState=searchBar,
+                        onSearch={focus.clearFocus();scope.launch{searchBar.animateToCollapsed()}},
+                        modifier=Modifier.fillMaxWidth(),
+                        placeholder={Text("搜索转储")},
+                        leadingIcon={Icon(painterResource(R.drawable.ic_search),null)},
+                        trailingIcon={
+                            if(query.isNotEmpty())IconButton({search.clearText()}){
+                                Icon(painterResource(R.drawable.ic_close),"清空搜索")
+                            }
+                        }
+                    )
+                }
                 val filtered=items.filter{it.title.contains(query,true) || it.status.contains(query)}
                 if(filtered.isEmpty())Text(if(items.isEmpty())"暂无转储" else "没有匹配记录",Modifier.padding(20.dp))
                 var expanded by rememberSaveable{mutableStateOf("")}
@@ -112,20 +137,32 @@ fun History(page:Page,wide:Boolean,items:List<Recording>,selected:Recording?,sto
         }
     }
     if(record!=null && action!=null) {
-        var name by rememberSaveable(record.id){mutableStateOf(record.title)}
+        val name=key(record.id){rememberTextFieldState(record.title)}
         val deleting=action==DumpAction.Delete
         AlertDialog(onDismissRequest={if(!pending)action=null},title={Text(if(deleting)"删除「${record.title}」？" else "重命名")},
             text={
                 Column {
                     if(deleting)Text("将永久删除本机上的视频、分析日志和快照。")
-                    else OutlinedTextField(name,{name=it.take(96)},label={Text("名称")},singleLine=true)
+                    else OutlinedTextField(
+                        state=name, label={Text("名称")},
+                        shape=OutlinedTextFieldDefaults.roundedShape,
+                        colors=OutlinedTextFieldDefaults.tonalColors(),
+                        labelPosition=TextFieldLabelPosition.Inside(),
+                        lineLimits=TextFieldLineLimits.SingleLine,
+                        inputTransformation=InputTransformation.maxLength(96),
+                        isError=name.text.isBlank(),
+                        modifier=Modifier.fillMaxWidth()
+                    )
                     if(feedback.isNotEmpty())Text(feedback,color=MaterialTheme.colorScheme.error)
                 }
             },confirmButton={
                 if(deleting)Button({perform(DumpAction.Delete){store.delete(record)}},enabled=!pending,
                     colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,
                         contentColor=MaterialTheme.colorScheme.onError)){Text("删除")}
-                else Button({perform(DumpAction.Rename){store.rename(record,name)}},enabled=name.isNotBlank()&&!pending){Text("确定")}
+                else Button({
+                    val title=name.text.toString()
+                    perform(DumpAction.Rename){store.rename(record,title)}
+                },enabled=name.text.isNotBlank()&&!pending){Text("确定")}
             },dismissButton={TextButton({action=null},enabled=!pending){Text("取消")}})
     }
 }

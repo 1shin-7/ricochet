@@ -12,28 +12,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.ricochet.demo.Options
 import kotlin.math.*
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 
 @Composable
-private fun IntegerField(label:String,value:Int,range:IntRange,enabled:Boolean=true,set:(Int)->Unit){
-    var text by rememberSaveable{mutableStateOf(value.toString())}
-    LaunchedEffect(value){if(text.toIntOrNull()!=value)text=value.toString()}
-    val valid=text.toIntOrNull()?.let{it in range}==true
+private fun IntegerField(label:String,unit:String,value:Int,range:IntRange,enabled:Boolean=true,set:(Int)->Unit){
+    val state=rememberTextFieldState(value.toString())
+    var editing by remember{mutableStateOf(false)}
+    val input=state.text.toString().toIntOrNull()
+    val valid=input!=null && input in range
     val focus=LocalFocusManager.current
-    OutlinedTextField(text,{ entered ->
-        text=entered.filter(Char::isDigit).take(5)
-        text.toIntOrNull()?.takeIf{it in range && it!=value}?.let(set)
-    },modifier=Modifier.fillMaxWidth().onFocusChanged{if(!it.isFocused && !valid)text=value.toString()},
-        enabled=enabled,label={Text(label)},singleLine=true,isError=!valid,
+    LaunchedEffect(value){if(state.text.toString()!=value.toString())state.setTextAndPlaceCursorAtEnd(value.toString())}
+    TextField(
+        state=state,
+        modifier=Modifier.widthIn(max=248.dp).onFocusChanged{
+            if(editing && !it.isFocused){
+                val v=state.text.toString().toIntOrNull()
+                if(v!=null && v in range){
+                    if(v!=value)set(v)
+                }else state.setTextAndPlaceCursorAtEnd(value.toString())
+            }
+            editing=it.isFocused
+        },
+        label={Text(label)},suffix={Text(unit)},enabled=enabled,isError=!valid,
+        colors=TextFieldDefaults.tonalColors(),shape=TextFieldDefaults.roundedShape,
+        labelPosition=TextFieldLabelPosition.Inside(),
+        lineLimits=TextFieldLineLimits.SingleLine,
+        inputTransformation=InputTransformation.maxLength(range.last.toString().length).then{
+            if(asCharSequence().any{it !in '0'..'9'})revertAllChanges()
+        },
         supportingText=if(valid)null else {{Text("${range.first}–${range.last}")}},
         keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number,imeAction=ImeAction.Done),
-        keyboardActions=KeyboardActions(onDone={focus.clearFocus()}))
+        onKeyboardAction={focus.clearFocus()})
 }
 
 @Composable
@@ -60,7 +75,7 @@ fun SettingsPage(page:Page,wide:Boolean,o:Options,recording:Boolean,bytes:Long,c
             key(domain){
                 Panel {
                     when(domain){
-                        Page.Prediction->IntegerField("最大反射次数",o.reflections,0..24){change(o.copy(reflections=it))}
+                        Page.Prediction->IntegerField("最大反射次数","次",o.reflections,0..24){change(o.copy(reflections=it))}
                         Page.Overlay->{
                             RangeSetting("线宽","%.1f px".format(o.width),o.width,1f..6f){change(o.copy(width=it))}
                             RangeSetting("不透明度","${(o.opacity*100).roundToInt()}%",o.opacity,.2f.. .8f){change(o.copy(opacity=it))}
@@ -76,11 +91,11 @@ fun SettingsPage(page:Page,wide:Boolean,o:Options,recording:Boolean,bytes:Long,c
                             Segments(rates.map{it.toString()},rates.indexOf(o.fps),!recording){
                                 change(o.copy(fps=rates[it]))
                             }
-                            IntegerField("HEVC 码率 (Mbps)",o.mbps,2..24,!recording){change(o.copy(mbps=it))}
+                            IntegerField("HEVC 码率","Mbps",o.mbps,2..24,!recording){change(o.copy(mbps=it))}
                         }
                         Page.Storage->{
                             Stat(storage(bytes),"转储总占用")
-                            IntegerField("预留空间 (MiB)",o.reserveMb,128..8192,!recording){change(o.copy(reserveMb=it))}
+                            IntegerField("预留空间","MiB",o.reserveMb,128..8192,!recording){change(o.copy(reserveMb=it))}
                         }
                         else->Unit
                     }
