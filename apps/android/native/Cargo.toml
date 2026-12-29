@@ -1,0 +1,27 @@
+[package]
+name = "ricochet_jni"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+jvm-test = ["ricochet-platform/jvm-test", "dep:geometry", "dep:lastwar", "dep:runtime", "dep:vision"]
+
+[dependencies]
+lastwar = { workspace = true, optional = true }
+geometry = { workspace = true, optional = true }
+vision = { workspace = true, optional = true }
+runtime = { workspace = true, optional = true }
+ricochet-platform = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ricochet-platform.workspace = true
+lastwar.workspace = true
+geometry.workspace = true
+vision.workspace = true
+runtime.workspace = true
+[lib]
+crate-type = ["cdylib","rlib"]
+
+[build-dependencies]
+cc = "1"

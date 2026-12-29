@@ -1,64 +1,75 @@
-# Ricochet 0.4.3
+<p align="center">
+  <a href="https://github.com/1shin-7/ricochet"><img width="760" src="https://socialify.git.ci/1shin-7/ricochet/image?description=1&amp;language=1&amp;name=1&amp;owner=1&amp;pattern=Signal&amp;theme=Auto" alt="Ricochet · 某 SLG 游戏的活动工具"></a>
+</p>
 
-Android 屏幕瞄准辅助工具，使用画面中的引导线、碰撞边和移动平台估计镜面反射路径。悬浮层可透传触摸，空心圆标出反射点，实心圆标出落点。计算不使用重力、阻力、游戏内存或输入注入。
+<p align="center">
+  <a href="https://github.com/1shin-7/ricochet/releases/latest"><img src="https://img.shields.io/github/v/release/1shin-7/ricochet?style=for-the-badge&amp;logo=github&amp;color=6250A4" alt="最新版本"></a>
+  <a href="apps/android/README.md"><img src="https://img.shields.io/badge/Android-8%2B-284C39?style=for-the-badge&amp;logo=android" alt="Android 8+"></a>
+  <a href="apps/nsh/README.md"><img src="https://img.shields.io/badge/Windows-x64-225F99?style=for-the-badge" alt="Windows x64"></a>
+  <a href="apps/nsh/README.md"><img src="https://img.shields.io/badge/macOS-14%2B-383942?style=for-the-badge&amp;logo=apple" alt="macOS 14+"></a>
+</p>
 
-## 瞄准建议
+> **Why Ricochet?**<br>
+> 某 SLG 游戏的限时活动里，一发子弹可以连续跳弹。Ricochet 帮你看清下一次反射会落在哪里，也能在平台移动时提示何时松手。
+>
+> **How it works**<br>
+> 从屏幕画面识别枪口、虚线、墙面、平台与目标，按镜面反射追踪到首次命中或反射上限，再将轨迹叠加到画面。分析在本地完成，瞄准和开火由你控制。
 
-在设置的预测页打开「瞄准建议」。青色虚线箭头表示推荐的初始方向。容错优先选择命中角度区间最宽的路径，就近优先在可达的存活敌人中选择与射手直线距离最短的目标。每条路径在第一次命中敌人时结束。没有可靠目标或旧建议已无法命中时隐藏箭头。
+## Features
 
-实验室提供三张静态截图及水平往返、双浮台转向、多层斜面和平台遮挡四段实录。视频支持暂停、按帧定位、拖动时间轴。暂停后可在画面上拖动试射方向，或点按「采用建议方向」检查反射路径。实验室的操作只修改预览。
+| 弹道与建议 | 实时辅助 | 实验室与回放 |
+| --- | --- | --- |
+| 360° 瞄准追踪 | 透传悬浮层 | 九个自绘关卡 |
+| 斜面与多次反射 | 自适应前景色 | 角度微调与模拟试射 |
+| 反射点与落点 | 活动区自适应 | 时间回退与重新试射 |
+| 存活目标识别 | 转场识别 | 落点偏差对照 |
+| 容错优先与就近优先 | 场景重分析 | 截图与视频导入 |
+| 反射上限与跳弹偏好 | 实时预览 | 逐帧与事件定位 |
+| 移动平台与薄墙追踪 | 松手轨迹快照 | 原始轨迹重放 |
+| 平台锚点与松手区间 | 射击时隐藏预测线 | 视频重分析 |
+| 稳定选线 | 多窗口独立会话（桌面） | 倍速与静音（桌面） |
+| 运动补偿 | 录屏与日志同步转储（Android） | 分析帧导出（桌面） |
+| 首次命中判定 | 转储历史管理（Android） | ZIP 导入与导出 |
 
-## 采集
+## Quickstart
 
-在助手页授权悬浮窗，按需开启「创建录屏转储」，启动助手并通过系统的屏幕捕获授权。录制默认关闭。选择单应用共享时，画面应保持全屏且与设备比例一致。选择整个屏幕时，通知、悬浮层和其他应用也可能进入录屏。助手页面可见时分析暂停，录制会继续。可从助手页或通知停止捕获。
+从 [Releases](https://github.com/1shin-7/ricochet/releases/latest) 下载对应平台的文件。也可以直接进入「实验室」，选择「X 形浮台」，按住建议线上的一点，等平台标记变绿后松手。
 
-一次授权使用一个虚拟显示。仅分析时直接采集缩放画面。录制时，OpenGL ES 将同一源纹理送往硬件编码器和分析用的 ImageReader。分析忙时跳过中间帧并记下原因。开关录制和画面尺寸变化会重接输出，已开启的转储会结尾封装，继续录制时建立新记录。
+[Windows 与 macOS](apps/nsh/README.md)　运行 EXE，或从 DMG 将应用拖入「应用程序」。打开活动后点「捕获窗口」。macOS 需要屏幕录制权限，通用包使用本地签名，未经公证。视频逐帧定位需要 `ffprobe`，同步分析还需要 `ffmpeg`。
 
-录制质量默认目标为原始尺寸、90 fps、HEVC 6 Mbps，无音频。目标帧率可选 30、60、90 或 120 fps。按编码器能力依次尝试 HEVC 和 AVC、较低帧率、较小尺寸。AVC 目标码率是 HEVC 的 1.5 倍。6 Mbps 约为每分钟 45 MB，实际取决于画面和编码器。主页分列捕获、分析追踪和编码速率。编码器声明的目标帧率不代表实际交付帧率。
+[Android](apps/android/README.md)　安装 APK 后授权悬浮窗，在助手页启动捕获并确认屏幕共享。录屏转储默认关闭，导出前请检查画面中的私人信息。发布页没有 APK 时可按下方步骤构建。
 
-转储保存在应用私有目录 `files/dumps/<id>/`，默认预留 512 MiB。空间不足、日志队列溢出或编码失败会结束录制并显示原因，助手尝试继续分析。历史记录可搜索、左滑或通过更多菜单重命名、导出 ZIP 和确认删除。导出包包含屏幕内容与设备型号，分享前应检查隐私信息。
+## Development
 
-## 回放和诊断
+根目录是 Rust 2024 工作区。安装 Rust stable 和相应平台的工具链后，在仓库根目录构建。共享模块见 [SDK](crates/sdk/README.md)，平台边界见 [工程结构](docs/rebuild.md)。
 
-从转储详情进入回放，按帧、时间或事件定位。默认的「原视频」只显示编码画面，其中可能已有系统捕获的悬浮层。「已记录」和「重分析」默认将轨迹画在独立的场景图上。对没有悬浮层的录屏，可手动打开「叠加到原视频」。
+### Windows
 
-已记录模式使用当时的模型、输入、求解结果和前景色。求解重放使用日志中的双精度几何数据。视频逐帧重分析受有损编码、解码缩放、丢帧和原始异步调度影响，结果可能不同。单次跳转重分析预读约半秒的历史，完整序列对比从详情页进入重新分析。缺少编码画面的事件仍可按源帧号查询。
-
-每个转储的 `manifest.json` 含版本、设备、配置和封装状态。`video/0000.mp4` 等片段从关键帧开始，到约十秒后的下一关键帧轮换，片段内 PTS 从零计时。未完成封装的 `.part` 保留在导出目录中，播放器只读取已封装片段。
-
-`events.bin` 记录源帧号、相对微秒、源时间戳、接收及事件产生时间、分析耗时和来源帧号。`ENCODED` 将帧号映射到片段和 PTS。场景探测、建图、回退检测、瞄准拟合、平台折返、开火锁存、转场、碰撞、渲染和异常共用此时间线。`scenes.bin` 按模型版本保存静态边。`timeline.idx` 索引时间窗。日志按块差分、压缩并校验 CRC，尾块截断时能读取前面的完整块。瞄准丢失或落点突变最多额外保存两张分析分辨率的无损 PNG。
-
-格点观测事件 `GRID` 的索引从左上角开始，每行 20 格。每项依次为观测掩码、融合掩码、发光遮挡百分比和可判定像素百分比。掩码 0 表示空，15 表示整砖，其余表示三角形。发光遮挡超过 6% 或可判定像素不足 70% 时标记问号，暂不投票，后续局部复查。`LAUNCH` 记录虚线起点、人物锚点和修正后的发射点。`FIRST_HIT` 记录首撞变化，`CORNER` 记录候选边、顶点距离、方向差和是否沿用上一帧。静态场景下，接近顶点的小幅分岔最多延迟一帧确认。`DRAW` 耗时从收到画面计算到悬浮层完成绘制指令，未包含屏幕合成与显示延迟。
-
-第二版日志在每帧决策中保存两个平台的运动状态、目标、实际呈现的建议和求解方式。`ADVICE` 记录搜索策略、候选目标、角度区间、耗时及来源帧。读取第一版日志时仍使用原始的瞬时碰撞求解器。
-
-## 模块与构建
-
-`core` 提供几何、视觉和缓存。`analysis` 负责帧间状态、异步请求、转场和移动平台，通过 PlatformDetector、BodySolver 和 EventSink 接入检测、求解和事件输出。`dump` 提供日志读写、时间索引和数值重放。三者只依赖 JVM。`app` 连接 Android 捕获、录制、存储、解码及 Navigation 3 界面。`replay` 是独立 JVM 工具和回归入口。
-
-使用 JDK 17 或更新的兼容 JDK，Android SDK 37，项目自带 Gradle 9.9.0 Wrapper 与 AGP 9.5.1。最低 Android API 26。仅在本地存在 `keystore.properties` 时自动签署 Release。回归检查需要 PATH 中的 FFmpeg 以解码内置实录。
-
-```powershell
-.\gradlew.bat :app:assembleDebug :app:assembleRelease :app:lintDebug :replay:check :replay:installDist
-.\replay\build\install\replay\bin\replay.bat session.zip
-.\replay\build\install\replay\bin\replay.bat session.zip 28 frames
-```
-
-命令行可读取目录或 ZIP，逐条核验轨迹。第二个参数选定源帧，第三个参数指定输出目录，取图需要 PATH 中的 FFmpeg。日志损坏、会话未正常结束、记录了异常间隔或求解不一致时返回非零状态。
-
-额外视频回归使用按帧号排序的 JPG。移动平台样本从第一段录屏的 2.5 秒起取 36.65 秒，以 20 Hz 缩放到 706 × 1536。转场样本从第二段录屏开始取 41.3 秒，以 10 Hz 缩放到 354 × 770。将两组图片分别放入以下目录后运行。
-
-```powershell
-.\gradlew.bat :replay:check -Pframes=build/level185 -Ptransitions=build/transitions
-```
-
-四关实机回归读取 0.4.1 的 146 秒转储，要求 PATH 中有 FFmpeg。省略 `-PfullCapture=true` 时只解码关键时间窗。完整模式逐帧重分析所有片段，在 `build/checks/phone` 生成新的分析日志，并校验轨迹能否精确重放。
+安装 Visual Studio C++ 构建工具和 Windows SDK。
 
 ```powershell
-.\gradlew.bat :replay:regression -Pincident=path/to/capture.zip -PfullCapture=true
-.\gradlew.bat :replay:regression -Pobstruction=path/to/occlusion-capture.zip
+cargo build --locked --release -p ricochet
+.\target\release\ricochet.exe
 ```
 
-## 适用范围
+### macOS
 
-网格、角色和转场识别依赖画面比例与色彩。支持射手和敌人脚下的两块四格平台，分别估计水平与垂直速度、端点和周期。飞行时间按画面宽 706 像素时约 1180 像素每秒估计。碰撞按平台平移速度外推，已知水平端点时考虑一次折返。移动敌人按当前速度外推最多 0.65 秒。尚未观测到的转向、外观变化、任意移动门和顶点附近的微小角度偏差都可能影响结果。
+在 macOS 14 或更新版本上安装 Xcode 命令行工具。通用 DMG 输出到 `dist/`。
+
+```sh
+rustup target add x86_64-apple-darwin aarch64-apple-darwin
+bash tools/build-macos.sh
+```
+
+### Android
+
+在 Android Studio 打开 `apps/android`，安装 JDK 21、SDK 37、NDK 29.0.13113456 和 PowerShell 7。设置 `ANDROID_HOME` 后执行以下命令。Windows 使用 `apps\android\gradlew.bat`。
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+./apps/android/gradlew -p apps/android :app:assembleDebug
+```
+
+## Credits
+
+[Rust](https://www.rust-lang.org/) · [NSH](https://github.com/longbridge/nsh) · [Jetpack Compose](https://developer.android.com/compose) · [FFmpeg](https://ffmpeg.org/) · [git-cliff](https://git-cliff.org/) · [Socialify](https://socialify.git.ci/) · [Shields.io](https://shields.io/)

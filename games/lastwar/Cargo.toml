@@ -1,0 +1,21 @@
+[package]
+name = "lastwar"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+sdk.workspace = true
+layout.workspace = true
+vision.workspace = true
+runtime.workspace = true
+geometry.workspace = true
+diagnostics.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+[build-dependencies]
+serde_json.workspace = true
+sha2.workspace = true
+[dev-dependencies]
+image.workspace = true
+test-data.workspace = true

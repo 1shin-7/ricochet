@@ -8,4 +8,6 @@ keystore/
 *.jks
 *.keystore
 .kotlin/
-tools/grid-previews/
+/target/
+/dist/
+/tests/data/external/

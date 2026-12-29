@@ -1,0 +1,11 @@
+[package]
+name = "runtime"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+layout.workspace = true
+vision.workspace = true
+action.workspace = true

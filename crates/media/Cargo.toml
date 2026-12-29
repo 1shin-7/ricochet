@@ -1,0 +1,12 @@
+[package]
+name = "offline-media"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+runtime.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+test-data.workspace = true

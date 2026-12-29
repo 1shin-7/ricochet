@@ -1,0 +1,10 @@
+image,client_top,scene,panel_left,panel_width,shooter_platform_x,angle_deg
+event_ricochet/windows/standard.png,38,ricochet,345,598,726,21.17
+event_ricochet/windows/narrow.png,38,ricochet,3,618,139,21.03
+event_ricochet/windows/wide.png,38,ricochet,710,657,1037,20.97
+world/search-wide.png,38,search,700,645,,
+world/search-medium.png,38,search,390,645,,
+world/search-narrow.png,38,search,2,620,,
+formation/battle.png,38,formation,,,,
+events/wide.png,38,overlay,514,673,,
+events/narrow.png,38,overlay,1,622,,
