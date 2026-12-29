@@ -2,6 +2,9 @@
 
 package dev.ricochet.demo.ui
 
+import dev.ricochet.demo.localized
+import dev.ricochet.session.MAX_REFLECTIONS
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -84,21 +87,21 @@ fun SettingsPage(page:Page,wide:Boolean,o:Options,recording:Boolean,bytes:Long,c
                     when(domain){
                         Page.Prediction->{
                             SettingItem(0,5){
-                                RangeSetting("最大反射次数","${o.reflections} 次",o.reflections.toFloat(),0f..24f,23){
+                                RangeSetting(localized(R.string.bounce_limit),localized(R.string.bounce_limit_value, o.reflections),o.reflections.toFloat(),0f..MAX_REFLECTIONS.toFloat(),MAX_REFLECTIONS-1){
                                     change(o.copy(reflections=it.roundToInt()))
                                 }
                             }
-                            SwitchRow("瞄准建议",o.advice,1,5){change(o.copy(advice=it))}
-                            SwitchRow("移动平台松手位置",o.positions,2,5){change(o.copy(positions=it))}
+                            SwitchRow(localized(R.string.aim_guidance),o.advice,1,5){change(o.copy(advice=it))}
+                            SwitchRow(localized(R.string.moving_platform_release_zone),o.positions,2,5){change(o.copy(positions=it))}
                             SettingItem(3,5){
-                                Text("目标选择",style=MaterialTheme.typography.titleMedium)
-                                Segments(listOf("容错优先","就近优先"),o.policy.ordinal,o.advice){
+                                Text(localized(R.string.target_selection),style=MaterialTheme.typography.titleMedium)
+                                Segments(listOf(localized(R.string.widest_margin),localized(R.string.nearest)),o.policy.ordinal,o.advice){
                                     change(o.copy(policy=AimPolicy.entries[it]))
                                 }
                             }
                             SettingItem(4,5){
-                                Text("跳弹次数优先级",style=MaterialTheme.typography.titleMedium)
-                                Segments(listOf("减少跳弹","增多跳弹","尽可能满反射"),o.priority.ordinal,
+                                Text(localized(R.string.bounce_preference),style=MaterialTheme.typography.titleMedium)
+                                Segments(listOf(localized(R.string.fewer),localized(R.string.more),localized(R.string.maximum)),o.priority.ordinal,
                                     o.advice && o.reflections>0){
                                     change(o.copy(priority=BouncePriority.entries[it]))
                                 }
@@ -106,35 +109,35 @@ fun SettingsPage(page:Page,wide:Boolean,o:Options,recording:Boolean,bytes:Long,c
                         }
                         Page.Overlay->{
                             SettingItem(0,7){
-                                RangeSetting("线宽","%.1f px".format(o.width),o.width,1f..6f,9){change(o.copy(width=it))}
+                                RangeSetting(localized(R.string.line_width),"%.1f px".format(o.width),o.width,1f..6f,9){change(o.copy(width=it))}
                             }
                             SettingItem(1,7){
-                                RangeSetting("不透明度","${(o.opacity*100).roundToInt()}%",o.opacity,.2f.. .8f,11){
+                                RangeSetting(localized(R.string.opacity),"${(o.opacity*100).roundToInt()}%",o.opacity,.2f.. .8f,11){
                                     change(o.copy(opacity=it))
                                 }
                             }
-                            SwitchRow("碰撞轮廓",o.walls,2,7){change(o.copy(walls=it))}
-                            SwitchRow("反射点",o.nodes,3,7){change(o.copy(nodes=it))}
-                            SwitchRow("自适应前景色",o.adaptive,4,7){change(o.copy(adaptive=it))}
-                            SwitchRow("显示松手时轨迹",o.shots,5,7){change(o.copy(shots=it))}
-                            SwitchRow("射击时隐藏预测射线",o.hideWhenFiring,6,7){change(o.copy(hideWhenFiring=it))}
+                            SwitchRow(localized(R.string.collision_outlines),o.walls,2,7){change(o.copy(walls=it))}
+                            SwitchRow(localized(R.string.bounce_points),o.nodes,3,7){change(o.copy(nodes=it))}
+                            SwitchRow(localized(R.string.adaptive_contrast),o.adaptive,4,7){change(o.copy(adaptive=it))}
+                            SwitchRow(localized(R.string.show_trajectory_at_release),o.shots,5,7){change(o.copy(shots=it))}
+                            SwitchRow(localized(R.string.hide_prediction_during_flight),o.hideWhenFiring,6,7){change(o.copy(hideWhenFiring=it))}
                         }
                         Page.Recording->{
                             SettingItem(0,2){
-                                Text("目标帧率 (fps)",style=MaterialTheme.typography.titleMedium)
+                                Text(localized(R.string.target_frame_rate_fps),style=MaterialTheme.typography.titleMedium)
                                 val rates=listOf(30,60,90,120)
                                 Segments(rates.map{it.toString()},rates.indexOf(o.fps),!recording){
                                     change(o.copy(fps=rates[it]))
                                 }
                             }
                             SettingItem(1,2){
-                                IntegerField("HEVC 码率","Mbps",o.mbps,2..24,!recording){change(o.copy(mbps=it))}
+                                IntegerField(localized(R.string.hevc_bitrate),"Mbps",o.mbps,2..24,!recording){change(o.copy(mbps=it))}
                             }
                         }
                         Page.Storage->{
-                            SettingItem(0,2){Stat(storage(bytes),"转储总占用")}
+                            SettingItem(0,2){Stat(storage(bytes),localized(R.string.recording_storage))}
                             SettingItem(1,2){
-                                IntegerField("预留空间","MiB",o.reserveMb,128..8192,!recording){change(o.copy(reserveMb=it))}
+                                IntegerField(localized(R.string.free_space_reserve),"MiB",o.reserveMb,128..8192,!recording){change(o.copy(reserveMb=it))}
                             }
                         }
                         else->Unit
@@ -150,7 +153,7 @@ fun SettingsPage(page:Page,wide:Boolean,o:Options,recording:Boolean,bytes:Long,c
                     if(reset!=o){
                         val editable=!recording || (domain!=Page.Recording && domain!=Page.Storage)
                         IconButton({change(reset)},enabled=editable,modifier=Modifier.align(Alignment.End)){
-                            Icon(painterResource(R.drawable.ic_reset),"恢复${domain.title}默认值")
+                            Icon(painterResource(R.drawable.ic_reset),localized(R.string.reset_section, domain.title))
                         }
                     }
                 }

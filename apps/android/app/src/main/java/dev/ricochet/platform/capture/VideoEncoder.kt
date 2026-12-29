@@ -1,5 +1,8 @@
 package dev.ricochet.platform.capture
 
+import dev.ricochet.demo.localized
+import dev.ricochet.demo.R
+
 import android.media.*
 import android.os.Build
 import android.view.Surface
@@ -60,7 +63,7 @@ class VideoEncoder private constructor(
                     }
                 }
             }
-            error("没有可用的硬件录屏编码器")
+            error(localized(R.string.no_compatible_hardware_encoder))
         }
     }
 
@@ -75,7 +78,7 @@ class VideoEncoder private constructor(
 
     fun submit(s:Stamp):Boolean {
         if(ending.get() || !cadence.accept(s.us))return false
-        if(submitted.size>=180)error("编码积压")
+        if(submitted.size>=180)error(localized(R.string.encoder_queue_full))
         submitted[s.us]=s
         return true
     }
@@ -91,13 +94,13 @@ class VideoEncoder private constructor(
                         codec.signalEndOfInputStream()
                         deadline=System.nanoTime()+3_000_000_000L
                     }
-                    check(System.nanoTime()<deadline){"等待编码结束超时"}
+                    check(System.nanoTime()<deadline){localized(R.string.encoder_timed_out)}
                     val index=codec.dequeueOutputBuffer(info,15_000)
                     if(index==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED)segments.format=codec.outputFormat
                     if(index<0)continue
                     try {
                         if(info.size>0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0){
-                            val frame=checkNotNull(submitted.remove(info.presentationTimeUs)){"编码时间戳不匹配"}
+                            val frame=checkNotNull(submitted.remove(info.presentationTimeUs)){localized(R.string.encoder_timestamp_mismatch)}
                             segments.write(frame,requireNotNull(codec.getOutputBuffer(index)),info)
                             bytes+=info.size
                             frames++
@@ -105,16 +108,16 @@ class VideoEncoder private constructor(
                         if(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0)break
                     }finally{codec.releaseOutputBuffer(index,false)}
                 }
-                check(frames>0){"未写入视频帧"}
+                check(frames>0){localized(R.string.no_video_frames_written)}
                 if(submitted.isNotEmpty()){
                     for(s in submitted.values)writer.record(s,StreamEvent.GAP,"encoder dropped")
-                    writer.fail("编码器丢帧 ${submitted.size}")
+                    writer.fail(localized(R.string.dropped_frames, submitted.size))
                 }
             }catch(e:Exception){
                 ending.set(true)
-                writer.fail(e.message ?: "录屏编码失败")
+                writer.fail(e.message ?: localized(R.string.screen_recording_failed))
             }finally{
-                runCatching{segments.close()}.onFailure{writer.fail("视频封装失败")}
+                runCatching{segments.close()}.onFailure{writer.fail(localized(R.string.could_not_finalize_video))}
                 releaseCodec()
             }
         }
@@ -143,9 +146,9 @@ private class Segments(private val writer:RecordingSink) {
 
     fun write(stamp:Stamp,buf:java.nio.ByteBuffer,info:MediaCodec.BufferInfo) {
         val key=info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME!=0
-        check(stamp.us>last){"视频时间戳倒退"}
+        check(stamp.us>last){localized(R.string.video_timestamps_out_of_order)}
         if(muxer==null || (key && stamp.us-start>=10_000_000)){
-            check(key){"缺少首个关键帧"}
+            check(key){localized(R.string.missing_initial_keyframe)}
             close()
             start=stamp.us
             part++

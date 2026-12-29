@@ -154,18 +154,18 @@ impl WindowBackend for MacOs {
                 rows.sort_by_key(|t| t.id);
                 Ok(rows)
             }
-            1 => Err("请在系统设置的隐私与安全性中允许屏幕录制，然后重新打开客户端".into()),
-            _ => Err("无法读取可共享窗口，请重新扫描".into()),
+            1 => Err(i18n::screen_permission_required().into()),
+            _ => Err(i18n::window_scan_failed().into()),
         }
     }
 
     fn open_target(&self, target: &Target) -> Result<Box<dyn FrameSource>, String> {
         if target.minimized || target.id as u32 == 0 || target.id >> 32 != u64::from(target.pid) {
-            return Err("所选窗口已失效，请重新扫描".into());
+            return Err(i18n::rescan_window().into());
         }
         // SAFETY: only a token for an explicitly scanned and revalidated window is accepted.
         let ptr = NonNull::new(unsafe { rc_open(self.0.as_ptr(), target.id) })
-            .ok_or("无法捕获所选窗口，请检查屏幕录制权限或重新扫描")?;
+            .ok_or(i18n::check_capture_permission())?;
         Ok(Box::new(Source {
             ptr,
             clock: RefCell::default(),
@@ -178,8 +178,8 @@ impl WindowBackend for MacOs {
         // SAFETY: the bridge writes only the caller's rect and checks the exact PID and ID.
         match unsafe { rc_placement(id, &mut rect) } {
             0 => Ok(rect.placement()),
-            1 => Err("等待前台"),
-            _ => Err("窗口不可见或已关闭"),
+            1 => Err(i18n::waiting_for_focus()),
+            _ => Err(i18n::window_hidden_or_closed()),
         }
     }
 }

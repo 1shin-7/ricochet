@@ -50,6 +50,7 @@ pub(crate) struct Scratch {
     groups: Vec<(V, usize)>,
     pub(super) grid: board::GridEvidence,
     pub(super) guide_samples: usize,
+    pub(super) shooter: Option<V>,
     pub(super) recent: bool,
     points: Vec<V>,
     offsets: Vec<f64>,
@@ -70,6 +71,7 @@ impl Scratch {
         self.companion = None;
         self.grid.samples = 0;
         self.guide_samples = 0;
+        self.shooter = None;
         self.recent = false;
     }
 }

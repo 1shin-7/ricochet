@@ -2,15 +2,15 @@ use super::*;
 use std::sync::LazyLock;
 
 pub const COURSES: &[(&str, &str)] = &[
-    ("smile", "像素笑脸"),
-    ("gates", "双门"),
-    ("slopes", "多层斜面"),
-    ("shelf", "薄墙遮挡"),
-    ("shuttle", "水平往返浮台"),
-    ("duo", "双浮台转向"),
-    ("wall", "移动薄墙"),
-    ("diamonds", "菱阵浮台 · 219"),
-    ("cross", "X 形浮台"),
+    ("smile", "Pixel smile"),
+    ("gates", "Twin gates"),
+    ("slopes", "Stacked slopes"),
+    ("shelf", "Thin wall"),
+    ("shuttle", "Shuttle platform"),
+    ("duo", "Twin platforms"),
+    ("wall", "Sliding wall"),
+    ("diamonds", "Diamond platforms · 219"),
+    ("cross", "X-shaped platform"),
 ];
 
 static CATALOG: LazyLock<Vec<Course>> = LazyLock::new(|| (0..COURSES.len()).map(build).collect());

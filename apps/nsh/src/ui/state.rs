@@ -93,7 +93,7 @@ impl Ui {
     pub fn new(backend: std::sync::Arc<dyn ricochet_platform::WindowBackend>) -> Self {
         let (prefs, err) = match Preferences::read() {
             Ok(p) => (p, String::new()),
-            Err(e) => (Preferences::default(), format!("读取设置失败 · {e}")),
+            Err(e) => (Preferences::default(), i18n::settings_read_failed(e)),
         };
         set_color_scheme(prefs.mode.appearance());
         let ui = Self {
@@ -276,9 +276,9 @@ impl Ui {
         let _task = self.owner.run(|| {
             spawn(async move {
                 match file_dialog()
-                    .title("打开画面或转储")
+                    .title(i18n::open_media_or_archive())
                     .filter(FileFilter::new(
-                        "图片、录屏与转储",
+                        i18n::images_videos_and_archives(),
                         ["png", "jpg", "jpeg", "mp4", "mkv", "mov", "webm", "zip"],
                     ))
                     .open_file()
@@ -305,9 +305,9 @@ impl Ui {
         let _task = self.owner.run(|| {
             spawn(async move {
                 match file_dialog()
-                    .title("导出分析帧")
+                    .title(i18n::export_analysis_frame())
                     .file_name("Ricochet.zip")
-                    .filter(FileFilter::new("分析转储", ["zip"]))
+                    .filter(FileFilter::new(i18n::analysis_archive(), ["zip"]))
                     .save_file()
                     .await
                 {
@@ -337,13 +337,21 @@ impl Ui {
             .with(|v| v.get(&id).copied())
             .unwrap_or_else(|| self.prefs.get().options())
     }
-    pub fn edit(self, id: Id, mutate: impl FnOnce(&mut Options)) {
-        let mut v = self.options(id);
-        mutate(&mut v);
-        if id == 0 {
-            self.persist(Preferences::new(self.prefs.get_untracked().mode, v));
-            self.send(Command::Defaults(v))
+    pub fn edit(self, id: Id, mutate: impl Fn(&mut Options)) {
+        // Save the edited field only. An older session may still have its own
+        // overrides for other fields, which must not replace newer defaults.
+        let prefs = self.prefs.get_untracked().edited(&mutate);
+        self.persist(prefs);
+        self.send(Command::Defaults(prefs.options()));
+        let targets = if id == 0 {
+            self.sessions
+                .with_untracked(|s| s.keys().copied().collect::<Vec<_>>())
         } else {
+            vec![id]
+        };
+        for id in targets {
+            let mut v = self.options(id);
+            mutate(&mut v);
             self.choices.update(|options| {
                 options.insert(id, v);
             });
@@ -360,7 +368,7 @@ impl Ui {
         self.prefs.set(p);
         self.preference_error.set(match p.save() {
             Ok(()) => String::new(),
-            Err(e) => format!("设置仅本次生效 · {e}"),
+            Err(e) => i18n::settings_write_failed(e),
         });
     }
     pub fn tick(self) {
@@ -432,7 +440,7 @@ impl Ui {
                     Event::Notice(id, s) => self.notice(id, s),
                     Event::AnalysisError(s) => {
                         self.player.enable(self, false);
-                        self.notice(REPLAY, format!("视频分析不可用 · {s}"));
+                        self.notice(REPLAY, i18n::video_analysis_unavailable(s));
                     }
                     Event::Error(id, s) => {
                         if self.pending.get_untracked() == Some(id) {

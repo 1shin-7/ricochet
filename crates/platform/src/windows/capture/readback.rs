@@ -72,7 +72,7 @@ impl Readback {
                 };
                 let result = driver
                     .lock()
-                    .map_err(|_| Error::from("读回队列已关闭"))
+                    .map_err(|_| Error::from(i18n::readback_queue_closed()))
                     .and_then(|mut driver| {
                         driver.poll()?;
                         Ok(driver.queue.idle())
@@ -80,7 +80,7 @@ impl Readback {
                 let idle = match result {
                     Ok(idle) => idle,
                     Err(error) => {
-                        stream.finish(Some(format!("读取捕获画面失败 · {error}")));
+                        stream.finish(Some(i18n::capture_read_failed(error)));
                         true
                     }
                 };
@@ -103,7 +103,7 @@ impl Readback {
         offset: (u32, u32),
         ticket: Ticket,
     ) -> Result<(), Error> {
-        let mut driver = self.driver.lock().map_err(|_| "读回队列已关闭")?;
+        let mut driver = self.driver.lock().map_err(|_| i18n::readback_queue_closed())?;
         driver.poll()?;
         // SAFETY: this texture is borrowed only while the WGC frame is live.
         // Only the destination staging slot survives the callback.
@@ -136,7 +136,7 @@ struct Driver {
 impl Driver {
     fn poll(&mut self) -> Result<(), Error> {
         if self.owner != thread::current().id() {
-            return Err("捕获线程已改变".into());
+            return Err(i18n::capture_thread_changed().into());
         }
         self.queue.poll(&self.stream, |slot, current| {
             self.gpu.read(slot, current, &self.stream.pool)
@@ -195,7 +195,7 @@ impl Gpu {
         self.textures[slot] = Some(Texture {
             width,
             height,
-            resource: texture.ok_or("无法创建捕获纹理")?,
+            resource: texture.ok_or(i18n::could_not_create_capture_texture())?,
         });
         Ok(())
     }
@@ -213,12 +213,12 @@ impl Gpu {
             return Ok(false);
         };
         if desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.SampleDesc.Count != 1 {
-            return Err("不支持的捕获纹理格式".into());
+            return Err(i18n::unsupported_texture_format().into());
         }
         self.allocate(slot, bounds.width, bounds.height)?;
         let dst = &self.textures[slot]
             .as_ref()
-            .ok_or("无法创建捕获纹理")?
+            .ok_or(i18n::could_not_create_capture_texture())?
             .resource;
         // SAFETY: checked dimensions and formats, no slot remains mapped.
         // This immediate context has no swap chain to drive submission.
@@ -231,7 +231,7 @@ impl Gpu {
     }
 
     fn read(&self, slot: usize, current: bool, pool: &Pool) -> Result<Status, Error> {
-        let texture = self.textures[slot].as_ref().ok_or("捕获纹理已释放")?;
+        let texture = self.textures[slot].as_ref().ok_or(i18n::capture_texture_released())?;
         let dst = &texture.resource;
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         // SAFETY: the queue owns this staging resource. No subsequent copy
@@ -264,7 +264,7 @@ impl Gpu {
                 .checked_mul(height as usize)
                 .is_none_or(|n| n > isize::MAX as usize)
         {
-            return Err("捕获纹理行跨度无效".into());
+            return Err(i18n::invalid_texture_stride().into());
         }
         let pic = pool
             .copy(width, height, |y| {
@@ -274,7 +274,7 @@ impl Gpu {
                     std::slice::from_raw_parts(mapped.pData.cast::<u8>().add(y * pitch), row)
                 })
             })
-            .ok_or("无法复制捕获画面")?;
+            .ok_or(i18n::could_not_copy_frame())?;
         Ok(Status::Ready { pic, mapped: at })
     }
 }

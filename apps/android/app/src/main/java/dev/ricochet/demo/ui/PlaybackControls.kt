@@ -1,5 +1,7 @@
 package dev.ricochet.demo.ui
 
+import dev.ricochet.demo.localized
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -20,20 +22,20 @@ internal fun PlaybackControls(index:Int,last:Int,playing:Boolean,seek:(Int)->Uni
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,
         verticalAlignment=Alignment.CenterVertically){
         FilledTonalIconButton({seek(index-1)},enabled=index>0){
-            Glyph(R.drawable.ic_previous,"上一帧")
+            Glyph(R.drawable.ic_previous,localized(R.string.previous_frame))
         }
         FilledIconButton({
             if(!playing && index==last)seek(0)
             play(!playing)
         },modifier=Modifier.padding(horizontal=12.dp).size(56.dp)){
             when{
-                playing -> Glyph(R.drawable.ic_pause,"暂停")
-                index==last -> Glyph(R.drawable.ic_replay,"重播")
-                else -> Glyph(R.drawable.ic_play,"播放")
+                playing -> Glyph(R.drawable.ic_pause,localized(R.string.pause))
+                index==last -> Glyph(R.drawable.ic_replay,localized(R.string.restart))
+                else -> Glyph(R.drawable.ic_play,localized(R.string.play))
             }
         }
         FilledTonalIconButton({seek(index+1)},enabled=index<last){
-            Glyph(R.drawable.ic_next,"下一帧")
+            Glyph(R.drawable.ic_next,localized(R.string.next_frame))
         }
         extra()
     }

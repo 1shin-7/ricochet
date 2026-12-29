@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.ricochet.demo.*
+import dev.ricochet.demo.R
 import dev.ricochet.session.Courses
 import kotlin.math.*
 import android.net.Uri
@@ -30,11 +31,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Page(val title:String) {
-    Assistant("助手"), Lab("实验室"), Dumps("转储"), Settings("设置"),
-    Sample("轨迹测试"), Import("媒体分析"), Detail("转储详情"), Playback("回放"),
-    Event("事件详情"), Reanalysis("重新分析"),
-    Prediction("预测"), Overlay("悬浮层"), Recording("录制质量"), Storage("存储空间")
+enum class Page(private val titleRes:Int) {
+    Assistant(R.string.assistant), Lab(R.string.lab), Dumps(R.string.recordings), Settings(R.string.settings),
+    Sample(R.string.trajectory_lab), Import(R.string.media_analysis), Detail(R.string.recording_details), Playback(R.string.replay),
+    Event(R.string.event_details), Reanalysis(R.string.reanalysis),
+    Prediction(R.string.prediction), Overlay(R.string.overlay), Recording(R.string.recording_quality), Storage(R.string.storage);
+
+    val title: String get() = localized(titleRes)
 }
 
 @Serializable
@@ -75,12 +78,12 @@ fun Ricochet(options:Options,live:LiveState,permission:Boolean,change:(Options)-
         Scaffold(
             topBar={TopAppBar(title={Text(when(current.page){
                 Page.Assistant->"Ricochet"
-                Page.Sample->Courses.find(current.id).name
+                Page.Sample->Courses.find(current.id).localizedName
                 else->current.page.title
             })},
-                navigationIcon={if(child)IconButton(onClick=::back){Mark(-1,"返回")}},
+                navigationIcon={if(child)IconButton(onClick=::back){Mark(-1,localized(R.string.back))}},
                 actions={if(live.running && selected!=0)TextButton(onClick={choose(0)}){
-                    Text(if(live.format.isEmpty())"分析中" else "录制中")
+                    Text(if(live.format.isEmpty())localized(R.string.analyzing) else localized(R.string.recording))
                 }})},
             bottomBar={if(nav && !wide)ShortNavigationBar(
                 arrangement=if(medium)ShortNavigationBarArrangement.Centered else ShortNavigationBarArrangement.EqualWeight
@@ -109,7 +112,7 @@ fun Ricochet(options:Options,live:LiveState,permission:Boolean,change:(Options)-
                                         SettingsPage(page,wide,options,live.format.isNotEmpty(),history.sumOf{it.bytes},change,open)
                                     Page.Dumps,Page.Detail->History(page,wide,history,item,store,open,::back)
                                     else ->if(item!=null)Review(item,key,options,open)
-                                        else Text("找不到记录",Modifier.padding(24.dp))
+                                        else Text(localized(R.string.recording_not_found),Modifier.padding(24.dp))
                                 }
                             }
                         })

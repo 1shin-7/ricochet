@@ -10,9 +10,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.*
 
+internal fun sessionMessage(english: String, chinese: String) =
+    if (java.util.Locale.getDefault().language == "zh") chinese else english
+
+const val MAX_REFLECTIONS = 5
+
 data class AnalysisConfig(val limit:Int,val adaptive:Boolean=true,val policy:AimPolicy?=null,
                           val priority:BouncePriority=BouncePriority.FEWER,val positions:Boolean=true){
-    val flags get()=limit.coerceIn(0,24) or (if(policy!=null)32 else 0) or
+    val flags get()=limit.coerceIn(0,MAX_REFLECTIONS) or (if(policy!=null)32 else 0) or
         (if(policy==AimPolicy.NEAREST)64 else 0) or (priority.ordinal shl 7) or (if(positions)512 else 0)
 }
 
@@ -37,7 +42,7 @@ internal fun DataInputStream.trace():Trace?{
 
 class NativeSession(private val sink:EventSink=EventSink.NONE,private val live:Boolean=false,
                     private val course:Int=-1): java.io.Closeable {
-    private var handle=Bridge.create(course,live).also{check(it!=0L){"创建分析会话失败"}}
+    private var handle=Bridge.create(course,live).also{check(it!=0L){sessionMessage("Could not create analysis session", "创建分析会话失败")}}
     private val output=ByteBuffer.allocateDirect(512*1024)
     private val reader=DataInputStream(BufferInput(output))
     private var staging:ByteBuffer?=null
@@ -61,14 +66,14 @@ class NativeSession(private val sink:EventSink=EventSink.NONE,private val live:B
     }
     private fun invoke(input:ByteBuffer?=null,w:Int=0,h:Int=0,stride:Int=0,step:Int=0,
         id:Long=0,us:Long=0,age:Long=-1,flags:Int=0,command:Int=0,x:Double=0.0,y:Double=0.0){
-        check(handle!=0L){"分析会话已关闭"}
+        check(handle!=0L){sessionMessage("Analysis session closed", "分析会话已关闭")}
         output.clear()
         val size=Bridge.step(handle,input,input?.remaining() ?: 0,w,h,stride,step,id,us,age,flags,command,x,y,output,output.capacity())
-        check(size in 0..output.capacity()){"共享分析核心拒绝了帧或数据格式"}
+        check(size in 0..output.capacity()){sessionMessage("Unsupported frame or data format", "共享分析核心拒绝了帧或数据格式")}
         output.limit(size)
     }
     private fun decode(at:Stamp):Decision?=with(reader){
-        check(readInt()==0x52435001){"分析接口版本不匹配"}
+        check(readInt()==0x52435001){sessionMessage("Analysis API version mismatch", "分析接口版本不匹配")}
         if(!readBoolean())return null
         val model=readLong()
         if(readBoolean()){

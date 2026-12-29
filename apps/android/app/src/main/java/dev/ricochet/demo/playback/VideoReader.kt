@@ -1,5 +1,8 @@
 package dev.ricochet.demo.playback
 
+import dev.ricochet.demo.localized
+import dev.ricochet.demo.R
+
 import android.media.*
 import dev.ricochet.core.Frame
 import dev.ricochet.dump.VideoSample
@@ -97,21 +100,21 @@ private class SampleDecoder(private val shortEdge:Int) {
                         }
                     }
                     val slot=codec.dequeueOutputBuffer(info,4000)
-                    if(slot<0){check(++idle<750){"解码超时"};continue}
+                    if(slot<0){check(++idle<750){localized(R.string.decoder_timed_out)};continue}
                     idle=0
                     var frame:Frame?=null
                     var matched=-1
                     try{
                         if(info.size>0 && info.presentationTimeUs>=samples[cursor].ptsUs-1000) {
-                            check(abs(info.presentationTimeUs-samples[cursor].ptsUs)<=1000){"视频与时间索引不一致"}
+                            check(abs(info.presentationTimeUs-samples[cursor].ptsUs)<=1000){localized(R.string.video_and_frame_index_are_out)}
                             matched=cursor++
-                            if(use(matched))frame=checkNotNull(codec.getOutputImage(slot)){"不支持逐帧解码"}.use{convert(it)}
+                            if(use(matched))frame=checkNotNull(codec.getOutputImage(slot)){localized(R.string.frame_stepping_unavailable)}.use{convert(it)}
                         }
                     }finally{codec.releaseOutputBuffer(slot,false)}
                     if(frame!=null)emit(matched,frame)
                     if(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0)break
                 }
-                check(cursor>last){"视频片段不完整"}
+                check(cursor>last){localized(R.string.incomplete_video_segment)}
             }finally{codec.release()}
         }finally{source.release()}
     }

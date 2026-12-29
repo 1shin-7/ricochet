@@ -1,5 +1,8 @@
 package dev.ricochet.demo.storage
 
+import dev.ricochet.demo.localized
+import dev.ricochet.demo.R
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
@@ -49,14 +52,14 @@ class DumpStore(context:Context) {
     fun list():List<Recording> = root.listFiles().orEmpty().filter { it.isDirectory }.map { dir ->
         val meta=runCatching{read(dir)}.getOrDefault(JSONObject())
         val live=dir.name in open
-        val status=if(live)"录制中" else if(meta.optString("status")=="complete")"完整" else "不完整"
+        val status=if(live)localized(R.string.recording) else if(meta.optString("status")=="complete")localized(R.string.complete) else localized(R.string.incomplete)
         Recording(dir,meta.optString("title",dir.name),meta.optLong("created",dir.lastModified()),
             meta.optLong("durationUs"),dir.walk().filter{it.isFile}.sumOf{it.length()},status,
             meta.optString("format"),meta.optString("failure"))
     }.sortedByDescending { it.created }
 
     private fun editable(item:Recording) {
-        check(item.dir.parentFile==root && item.dir.exists() && !item.active){"转储正在使用或已删除"}
+        check(item.dir.parentFile==root && item.dir.exists() && !item.active){localized(R.string.recording_in_use_or_deleted)}
     }
     fun rename(item:Recording,name:String){
         editable(item)
@@ -66,7 +69,7 @@ class DumpStore(context:Context) {
     }
     fun delete(item:Recording){
         editable(item)
-        check(item.dir.deleteRecursively()){"删除失败"}
+        check(item.dir.deleteRecursively()){localized(R.string.delete_failed)}
     }
     fun export(item:Recording,output:OutputStream) {
         editable(item)
@@ -94,7 +97,7 @@ class DumpStore(context:Context) {
     }
 
     fun create(format:String,settings:String,version:String,reserve:Long,spec:Descriptor,onError:(String)->Unit):DumpWriter {
-        check(root.usableSpace>reserve+16L*1024*1024){"可用存储不足"}
+        check(root.usableSpace>reserve+16L*1024*1024){localized(R.string.not_enough_free_space)}
         val dir=root.resolve(UUID.randomUUID().toString())
         check(dir.resolve("video").mkdirs())
         val now=System.currentTimeMillis()
@@ -140,7 +143,7 @@ class DumpWriter internal constructor(
         if(ending.get())return
         if(event.kind==Kind.CAPTURE)last=event.stamp
         if(event.kind==Kind.FAILURE)incomplete.compareAndSet(null,event.note)
-        if(!queue.offer(event))fail("日志队列已满，首个遗漏帧 ${event.stamp.id}")
+        if(!queue.offer(event))fail(localized(R.string.log_overflow, event.stamp.id))
     }
     override fun fail(reason:String){
         if(error.compareAndSet(null,reason))onError(reason)
@@ -183,18 +186,18 @@ class DumpWriter internal constructor(
                     if(last.us>=checkAt){
                         checkAt=last.us+1_000_000
                         logBytes=dir.listFiles().orEmpty().sumOf{it.length()}
-                        if(dir.usableSpace<reserve)fail("存储空间不足")
+                        if(dir.usableSpace<reserve)fail(localized(R.string.storage_full))
                     }
                 }
                 writeStill(journal)
-                if(last.id==0L)fail("没有捕获视频帧")
+                if(last.id==0L)fail(localized(R.string.no_video_frames_captured))
                 error.get()?.let{journal.accept(Event(last,Kind.FAILURE,it))}
                 journal.accept(Event(last,Kind.FINISH,error.get() ?: incomplete.get() ?: "complete"))
             }
-        }catch(e:Exception){fail(e.message ?: "日志写入失败")}
+        }catch(e:Exception){fail(e.message ?: localized(R.string.could_not_write_log))}
         finally{
             runCatching{thumbnail()}
-            runCatching{finalizeManifest(last,error.get() ?: incomplete.get())}.onFailure{fail("清单写入失败")}
+            runCatching{finalizeManifest(last,error.get() ?: incomplete.get())}.onFailure{fail(localized(R.string.could_not_write_manifest))}
         }
     }
     override fun finish() {

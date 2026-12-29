@@ -201,11 +201,11 @@ impl State {
             let session = self.sessions.get(handle).unwrap();
             if session.commands.0.try_send(command).is_err() {
                 self.pending
-                    .push(Event::Error(key, "会话正忙，请重试".into()))
+                    .push(Event::Error(key, i18n::session_busy_try_again().into()))
             }
         } else if matches!(command, Command::Save(..) | Command::SaveAt(..)) {
             self.pending
-                .push(Event::Error(key, "请先打开包含轨迹的画面".into()))
+                .push(Event::Error(key, i18n::open_trajectory_first().into()))
         }
     }
     fn discard(&mut self, id: Id) {
@@ -330,9 +330,10 @@ impl Client {
                     .as_ref()
                     .is_none_or(|d| d.requests.send(*request).is_err())
                 {
-                    state
-                        .pending
-                        .push(Event::Scanned(*request, Err("窗口扫描不可用".into())));
+                    state.pending.push(Event::Scanned(
+                        *request,
+                        Err(i18n::window_scan_unavailable().into()),
+                    ));
                 }
                 return;
             }
@@ -342,7 +343,10 @@ impl Client {
             }
             Command::Course(i) => (
                 LAB,
-                COURSES.get(*i).map_or("未知关卡", |c| c.1).to_owned(),
+                COURSES
+                    .get(*i)
+                    .map_or(i18n::unknown_level(), |c| i18n::course(c.0, c.1))
+                    .to_owned(),
                 false,
                 Trial::new(*i).is_some_and(|trial| trial.period_us() > 0),
             ),
@@ -356,9 +360,10 @@ impl Client {
                 false,
             ),
             Command::Start(t) if self.discovery.is_none() => {
-                state
-                    .pending
-                    .push(Event::Error(t.id, "离线模式无法采集窗口".into()));
+                state.pending.push(Event::Error(
+                    t.id,
+                    i18n::offline_capture_unavailable().into(),
+                ));
                 return;
             }
             Command::Start(t) => (t.id, format!("{}  ·  PID {}", t.title, t.pid), true, true),
@@ -384,7 +389,7 @@ impl Client {
             if live {
                 state
                     .pending
-                    .push(Event::Notice(id, "此窗口已在辅助列表中".into()));
+                    .push(Event::Notice(id, i18n::window_already_added().into()));
                 return;
             }
             let _ = state.sessions.detach(old);
@@ -444,7 +449,7 @@ impl Client {
         }) {
             state
                 .pending
-                .push(Event::Error(id, format!("打开会话失败 {e:?}")))
+                .push(Event::Error(id, i18n::session_start_failed(e)))
         }
     }
     pub fn poll(&self) -> Vec<Event> {
@@ -491,12 +496,12 @@ fn open(cmd: Command, backend: Option<&dyn WindowBackend>) -> Result<Source, Str
         Command::Open(p) | Command::Inspect(p) => Source::open(&p),
         Command::Course(i) => Trial::new(i)
             .map(Source::Lab)
-            .ok_or_else(|| "未知关卡".into()),
+            .ok_or_else(|| i18n::unknown_level().into()),
         Command::Start(t) => backend
-            .ok_or("窗口采集不可用")?
+            .ok_or(i18n::window_capture_unavailable())?
             .open_target(&t)
             .map(Source::Window),
-        _ => Err("当前平台不支持此来源".into()),
+        _ => Err(i18n::unsupported_source_on_this_platform().into()),
     }
 }
 fn timeline(list: &[Snapshot]) -> Vec<Cue> {
@@ -505,23 +510,23 @@ fn timeline(list: &[Snapshot]) -> Vec<Cue> {
         let label = if s.layers.shot_id != 0
             && (index == 0 || list[index - 1].layers.shot_id != s.layers.shot_id)
         {
-            "开火"
+            i18n::fire()
         } else if index == 0 {
-            "起始帧"
+            i18n::first_frame()
         } else if index + 1 == list.len() {
-            "末帧"
+            i18n::last_frame()
         } else {
             let prev = &list[index - 1];
             if !Arc::ptr_eq(&s.scene, &prev.scene) {
-                "场景变化"
+                i18n::scene_changed()
             } else if s.targets.len() != prev.targets.len() {
-                "目标变化"
+                i18n::targets_changed()
             } else if s.release.is_some_and(|w| w.3) && !prev.release.is_some_and(|w| w.3) {
-                "可松手"
+                i18n::release_now()
             } else if s.trace.target != prev.trace.target {
-                "首个目标变化"
+                i18n::first_target_changed()
             } else if s.trace.faces.first() != prev.trace.faces.first() {
-                "首撞变化"
+                i18n::first_impact_changed()
             } else {
                 continue;
             }
@@ -558,11 +563,11 @@ fn export(
             .map(|shot| (lab::frame_of(shot.start()) as u64 + 1, &shot.prediction));
     }
     let bytes = snapshot_with_layers(engine, &history.events(), layers)
-        .map_err(|_| "此帧没有可导出的预测")?;
-    let mut f = std::fs::File::create_new(path).map_err(|e| format!("新建转储失败 · {e}"))?;
+        .map_err(|_| i18n::no_exportable_prediction())?;
+    let mut f = std::fs::File::create_new(path).map_err(|e| i18n::archive_create_failed(e))?;
     f.write_all(&bytes)
         .and_then(|_| f.flush())
-        .map_err(|e| format!("写入转储失败 · {e}"))
+        .map_err(|e| i18n::archive_write_failed(e))
 }
 fn serve(
     handle: runtime::host::Lease,
@@ -590,7 +595,7 @@ fn serve(
     } else {
         false
     };
-    let problem = |e| format!("实例状态异常 {e:?}");
+    let problem = |e| i18n::invalid_session_state(e);
     let mut instance = Instance::new(handle, status.live).map_err(problem)?;
     let mut published = None;
     if let Source::Dump(list, _) = &src {
@@ -607,7 +612,7 @@ fn serve(
         if let Source::Window(w) = &src
             && w.closed()
         {
-            return Err(w.failure().unwrap_or_else(|| "窗口已关闭".into()));
+            return Err(w.failure().unwrap_or_else(|| i18n::window_closed().into()));
         }
         if status.live && status.playing && Instant::now() >= next {
             refresh = true
@@ -697,7 +702,7 @@ fn serve(
             } else if matches!(src, Source::Video(_)) {
                 eof = true;
                 status.playing = false;
-                let _ = tx.send(Event::Notice(id, "已到达录屏末尾".into()));
+                let _ = tx.send(Event::Notice(id, i18n::end_of_video().into()));
             }
             if src.position().is_some_and(|(i, n)| i + 1 == n) {
                 status.playing = false
@@ -759,7 +764,7 @@ fn serve(
                 }
             }
             Ok(Command::Settings(_, mut o)) => {
-                o.policy.limit = o.policy.limit.min(24);
+                o.policy.limit = o.policy.limit.min(lastwar::targeting::MAX_REFLECTIONS);
                 status.options = o;
                 refresh = !status.live || status.playing;
                 if !o.preview && status.live {
@@ -803,9 +808,9 @@ fn serve(
                             last_us = 0;
                             refresh = true;
                         }
-                        Err(e) if annotations => return Err(format!("定位失败 · {e}")),
+                        Err(e) if annotations => return Err(i18n::seek_failed(e)),
                         Err(e) => {
-                            let _ = tx.send(Event::Error(id, format!("定位失败 · {e}")));
+                            let _ = tx.send(Event::Error(id, i18n::seek_failed(e)));
                         }
                     }
                 }
@@ -822,7 +827,7 @@ fn serve(
             Ok(Command::SaveAt(_, _, us))
                 if instance.snapshot().stamp().is_none_or(|s| s.us != us) =>
             {
-                let _ = tx.send(Event::Error(id, "分析帧已改变，请重新导出".into()));
+                let _ = tx.send(Event::Error(id, i18n::frame_changed_export_again().into()));
             }
             Ok(Command::Save(_, path) | Command::SaveAt(_, path, _)) => {
                 status.playing = false;
@@ -831,7 +836,7 @@ fn serve(
                     instance.pause();
                 }
                 let result = match export(instance.snapshot(), &history, &src, projection, path) {
-                    Ok(()) => Event::Notice(id, "已导出分析帧".into()),
+                    Ok(()) => Event::Notice(id, i18n::analysis_frame_exported().into()),
                     Err(e) => Event::Error(id, e),
                 };
                 let _ = tx.send(result);

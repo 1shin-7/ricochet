@@ -84,6 +84,7 @@ pub enum Priority {
     More,
     Full,
 }
+pub const MAX_REFLECTIONS: usize = 5;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Policy {
     pub nearest: bool,
@@ -95,7 +96,7 @@ impl Default for Policy {
         Self {
             nearest: false,
             priority: Priority::Fewer,
-            limit: 6,
+            limit: MAX_REFLECTIONS,
         }
     }
 }
@@ -250,14 +251,9 @@ pub fn prefer(
         })
         .then(a.span.total_cmp(&b.span))
     })?;
-    eligible()
-        .filter(|r| r.faces.len() == best.faces.len() && r.span >= best.span * 0.9)
-        .max_by(|a, b| {
-            a.dir
-                .dot(ray.direction)
-                .total_cmp(&b.dir.dot(ray.direction))
-        })
-        .cloned()
+    // Sweep order is deterministic even when two routes have equal margins.
+    // Steering the measured gun must not break ties between recommendations.
+    Some(best.clone())
 }
 #[derive(Default)]
 pub struct Keeper {

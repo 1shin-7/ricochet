@@ -70,7 +70,7 @@ impl Queue {
             let status = read(slot, current)?;
             if matches!(status, Status::Busy) {
                 if ticket.arrived.elapsed() >= STALL {
-                    return Err("GPU 读回超时".into());
+                    return Err(i18n::gpu_readback_timed_out().into());
                 }
                 continue;
             }

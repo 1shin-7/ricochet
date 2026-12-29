@@ -278,7 +278,7 @@ impl Video {
             if start == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
-                    "录屏中没有可读取的帧",
+                    i18n::no_video_frames(),
                 ));
             }
             // Seek past an unusually long final frame or an imprecise seek point.

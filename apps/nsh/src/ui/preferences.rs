@@ -57,7 +57,7 @@ impl Preferences {
     pub fn new(mode: Mode, o: Options) -> Self {
         Self {
             mode,
-            limit: o.policy.limit.min(24),
+            limit: o.policy.limit.min(lastwar::targeting::MAX_REFLECTIONS),
             nearest: o.policy.nearest,
             bounce: match o.policy.priority {
                 Priority::Fewer => Bounce::Fewer,
@@ -77,7 +77,7 @@ impl Preferences {
     pub fn options(self) -> Options {
         Options {
             policy: Policy {
-                limit: self.limit.min(24),
+                limit: self.limit.min(lastwar::targeting::MAX_REFLECTIONS),
                 nearest: self.nearest,
                 priority: match self.bounce {
                     Bounce::Fewer => Priority::Fewer,
@@ -95,10 +95,17 @@ impl Preferences {
             preview: self.preview,
         }
     }
+    pub fn edited(self, change: impl Fn(&mut Options)) -> Self {
+        let mut defaults = self.options();
+        change(&mut defaults);
+        Self::new(self.mode, defaults)
+    }
     fn path() -> io::Result<PathBuf> {
-        nsh_core::element::data_dir()
+        ricochet_platform::app_data_dir("Ricochet")
             .map(|dir| dir.join("preferences.json"))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "无法定位应用数据目录"))
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, i18n::app_data_folder_unavailable())
+            })
     }
     pub fn read() -> io::Result<Self> {
         match fs::read(Self::path()?) {
@@ -131,9 +138,18 @@ mod tests {
     fn reload_preferences_and_normalize_invalid_limits() {
         let input = br#"{"limit":123,"nearest":true,"bounce":"Full","mode":"Dark","walls":true}"#;
         let before = Preferences::decode(input).unwrap();
-        let loaded = Preferences::decode(&serde_json::to_vec(&before).unwrap()).unwrap();
+        assert_eq!(before.options().policy.limit, 5);
+        let path =
+            std::env::temp_dir().join(format!("ricochet-{}-settings.json", std::process::id()));
+        before.write_to(&path).unwrap();
+        before
+            .edited(|o| o.policy.limit = 3)
+            .write_to(&path)
+            .unwrap();
+        let loaded = Preferences::decode(&fs::read(&path).unwrap()).unwrap();
+        fs::remove_file(&path).unwrap();
         let o = loaded.options();
-        assert_eq!(o.policy.limit, 24);
+        assert_eq!(o.policy.limit, 3);
         assert!(o.policy.nearest && o.walls && o.policy.priority == Priority::Full);
         assert_eq!(loaded.mode.appearance(), Appearance::Dark);
         assert!(Preferences::decode(b"{").is_err());

@@ -364,7 +364,7 @@ impl GraphicsCaptureApiHandler for Handler {
             )
             .inspect_err(|error| {
                 self.stream
-                    .finish(Some(format!("读取捕获画面失败 · {error}")))
+                    .finish(Some(i18n::capture_read_failed(error)))
             })
     }
     fn on_closed(&mut self) -> Result<(), Self::Error> {
@@ -380,7 +380,7 @@ impl Live {
     fn attach(window: Window, pid: u32) -> Result<Self, Error> {
         let hwnd = window.as_raw_hwnd();
         if !identity_matches(hwnd, pid) {
-            return Err("窗口已失效".into());
+            return Err(i18n::invalid_window().into());
         }
         let stream = Arc::new(Stream::new(hwnd as usize, pid));
         let settings = Settings::new(

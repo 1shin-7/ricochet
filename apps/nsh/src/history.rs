@@ -463,13 +463,13 @@ mod tests {
                 continue;
             }
             if i == 13 {
-                layer.hidden("已暂停");
+                layer.hidden(i18n::paused());
                 continue;
             }
             layer.submitted();
             match i {
                 15 => layer.superseded(),
-                16 => layer.hidden("画面已过期"),
+                16 => layer.hidden(i18n::frame_expired()),
                 17 => {
                     layer.painted(Instant::now(), Instant::now());
                     last = Some(layer);

@@ -47,7 +47,7 @@ impl Layers {
     }
     pub fn status(self, id: Id) -> &'static str {
         self.labels
-            .with(|s| s.get(&id).copied().unwrap_or("等待画面"))
+            .with(|s| s.get(&id).copied().unwrap_or(i18n::waiting_for_a_frame()))
     }
     pub fn session(self, id: Id, playing: bool, closed: bool) {
         self.entries.with(|entries| {
@@ -65,7 +65,7 @@ impl Layers {
                 }
                 entry.playing = playing;
                 if !playing {
-                    entry.hide("已暂停");
+                    entry.hide(i18n::paused());
                 }
             }
         })
@@ -79,7 +79,7 @@ impl Layers {
                 }
                 entry.changed = true;
             } else {
-                layer.hidden("会话已停止");
+                layer.hidden(i18n::session_stopped());
             }
         })
     }
@@ -91,7 +91,7 @@ impl Layers {
             self.backend.with(|host| {
                 for (&id, entry) in entries.iter_mut() {
                     let state = match entry.present(id, host.as_ref()) {
-                        Ok(()) => "显示中",
+                        Ok(()) => i18n::visible(),
                         Err(reason) => {
                             entry.hide(reason);
                             reason
@@ -119,7 +119,7 @@ impl Layers {
 impl Entry {
     fn close(&mut self) {
         if let Some(layer) = self.latest.take() {
-            layer.hidden("会话已停止");
+            layer.hidden(i18n::session_stopped());
         }
         if let Some(surface) = self.surface.take() {
             surface.data.try_with(|v| *v = None);
@@ -142,11 +142,11 @@ impl Entry {
     }
     fn present(&mut self, id: Id, host: &dyn WindowBackend) -> Result<(), &'static str> {
         if !self.playing {
-            return Err("已暂停");
+            return Err(i18n::paused());
         }
         let Some(layer) = self.latest.as_ref() else {
             return Err(if self.label.is_empty() {
-                "等待画面"
+                i18n::waiting_for_a_frame()
             } else {
                 self.label
             });
@@ -238,7 +238,7 @@ impl Entry {
                             )
                     }),
             )
-            .ok_or("无法创建悬浮窗")?;
+            .ok_or(i18n::cannot_create_overlay())?;
             window.set_bounds(frame);
             self.surface = Some(Surface {
                 window,
@@ -262,7 +262,7 @@ fn mapped_frame(
         let display = desktop::displays()
             .into_iter()
             .find(|d| d.id == key)
-            .ok_or("等待显示器")?;
+            .ok_or(i18n::waiting_for_display())?;
         let origin = display.bounds.origin;
         (
             (screen.left, screen.top),
@@ -272,7 +272,7 @@ fn mapped_frame(
     } else {
         ((0, 0), (0., 0.), p.dpi as f32 / 96.)
     };
-    screen_frame(p, native, logical, scale).ok_or("显示器尺寸不可用")
+    screen_frame(p, native, logical, scale).ok_or(i18n::display_size_unavailable())
 }
 
 fn screen_frame(

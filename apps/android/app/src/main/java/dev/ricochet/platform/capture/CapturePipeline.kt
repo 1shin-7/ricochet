@@ -1,5 +1,8 @@
 package dev.ricochet.platform.capture
 
+import dev.ricochet.demo.localized
+import dev.ricochet.demo.R
+
 import android.content.Context
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -106,9 +109,9 @@ class CapturePipeline<W:RecordingSink>(
             host.configured(format,downgraded,o.dump)
             if(!stopped)notifyRecording(o.dump)
         }catch(e:Exception) {
-            if(o.dump && consumer==null)disable(e.message ?: "录屏初始化失败")
+            if(o.dump && consumer==null)disable(e.message ?: localized(R.string.could_not_start_recording))
             else {
-                host.failure(e.message ?: "屏幕捕获失败")
+                host.failure(e.message ?: localized(R.string.screen_capture_failed))
                 stop()
             }
         }
@@ -137,7 +140,7 @@ class CapturePipeline<W:RecordingSink>(
                         try { codec?.finish() }
                         finally { captured?.finish() }
                     }catch(e:Exception){
-                        sink?.fail(e.message ?: "录制收尾失败")
+                        sink?.fail(e.message ?: localized(R.string.could_not_finish_recording))
                     }finally{
                         sink?.finish()
                         if(sink!=null)host.changed()

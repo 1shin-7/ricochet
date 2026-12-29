@@ -238,11 +238,11 @@ pub(crate) fn compose(
     let trace = traces.source;
     let mut alternate = None;
     let label = match engine.kind {
-        Kind::Ricochet => "午时已到",
-        Kind::Search => "大世界 · 搜索",
-        Kind::Overlay => "特殊事件",
-        Kind::Formation => "战斗编队",
-        Kind::Unknown => "场景未确认",
+        Kind::Ricochet => i18n::high_noon(),
+        Kind::Search => i18n::world_map_search(),
+        Kind::Overlay => i18n::special_event(),
+        Kind::Formation => i18n::formation(),
+        Kind::Unknown => i18n::unconfirmed_scene(),
     }
     .to_owned();
     let (mut edges, mut enemies, mut ammo, mut heading) = (0, 0, None, None);

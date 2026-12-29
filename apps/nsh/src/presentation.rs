@@ -17,8 +17,6 @@ use std::{
     time::Instant,
 };
 
-const EXPIRED: &str = "画面已过期";
-
 pub struct Layer {
     pub captured: Instant,
     pub placement: Placement,
@@ -163,9 +161,9 @@ impl Timing {
         );
         let marks_us = solved.elapsed().as_micros() as u64;
         let empty = if engine.last.is_some() {
-            "当前无标记"
+            i18n::no_markers()
         } else {
-            "未匹配场景"
+            i18n::unknown_scene()
         };
         let mut layer = Layer::new(
             captured,
@@ -289,11 +287,14 @@ impl Layer {
             } else {
                 LostAt::Publication
             };
-            self.hide("已被新帧替换", Some(stage));
+            self.hide(i18n::replaced_by_a_newer_frame(), Some(stage));
         }
     }
     pub fn hidden(&self, reason: &'static str) {
-        self.hide(reason, (reason == EXPIRED).then_some(LostAt::Expired));
+        self.hide(
+            reason,
+            (reason == i18n::frame_expired()).then_some(LostAt::Expired),
+        );
     }
     fn hide(&self, reason: &'static str, lost: Option<LostAt>) {
         if let Some(m) = &self.timing
@@ -315,10 +316,10 @@ impl Layer {
             return Err(self.empty);
         }
         if current? != self.placement {
-            return Err("等待画面");
+            return Err(i18n::waiting_for_a_frame());
         }
         if now.saturating_duration_since(self.captured) > MAX_AGE {
-            return Err(EXPIRED);
+            return Err(i18n::frame_expired());
         }
         Ok(())
     }
@@ -500,10 +501,10 @@ mod tests {
             Stamp::default(),
             p,
             vec![Mark::Dot(V(80., 25.), 5., 0xffffff)],
-            "无轨迹",
+            i18n::no_trajectory(),
         );
         assert!(layer.validate(now, Ok(p)).is_ok());
-        assert!(layer.validate(now, Err("等待前台")).is_err());
+        assert!(layer.validate(now, Err(i18n::waiting_for_focus())).is_err());
         assert!(layer.validate(now, Ok(Placement { left: 0, ..p })).is_err());
         assert!(layer.validate(now, Ok(Placement { dpi: 96, ..p })).is_err());
         assert!(

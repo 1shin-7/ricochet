@@ -1,6 +1,9 @@
 @file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
 package dev.ricochet.demo.ui
 
+import dev.ricochet.demo.localized
+import dev.ricochet.demo.R
+
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.layout.*
@@ -36,7 +39,7 @@ internal fun ClipScreen(uri:Uri,o:Options){
             samples=withContext(Dispatchers.IO){reader.index()}
             position=position.coerceIn(samples.indices)
         }catch(e:CancellationException){throw e}
-        catch(_:Exception){error="无法读取视频"}
+        catch(_:Exception){error=localized(R.string.could_not_read_video)}
     }
     var dragging by remember(reader){mutableStateOf(false)}
     val preview=scrubPreview(reader,samples.lastIndex,position,dragging,playing,picture?.index==position){from,to,emit->
@@ -78,7 +81,7 @@ internal fun ClipScreen(uri:Uri,o:Options){
             }
             if(running)playing=false
         }catch(e:CancellationException){throw e}
-        catch(_:Exception){error="视频解码失败";playing=false}
+        catch(_:Exception){error=localized(R.string.video_decoding_failed);playing=false}
     }
     Sheet {
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
@@ -86,7 +89,7 @@ internal fun ClipScreen(uri:Uri,o:Options){
             val i=position.coerceIn(samples.indices)
             if(samples.size>1){
                 val displayed=preview?.index ?: picture?.index
-                RangeSetting(clock(samples[i].stamp.us),"第 ${displayed?.plus(1) ?: "—"} / ${samples.size} 帧",
+                RangeSetting(clock(samples[i].stamp.us),localized(R.string.frame_progress, displayed?.plus(1) ?: "—", samples.size),
                     i.toFloat(),0f..samples.lastIndex.toFloat(),finish={dragging=false}){
                     playing=false
                     dragging=true

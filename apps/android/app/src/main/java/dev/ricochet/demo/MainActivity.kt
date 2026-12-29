@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
             startForegroundService(service)
             moveTaskToBack(true)
         } else {
-            Session.state.value = LiveState(message = "已取消捕获")
+            Session.state.value = LiveState(message = localized(R.string.screen_capture_canceled))
         }
     }
 

@@ -28,6 +28,7 @@ pub(super) fn guide(
     hint: Option<Ray>,
 ) -> Option<Ray> {
     work.guide_samples = 0;
+    work.shooter = None;
     let pivot = body.map(|b| b.center - V(0., 2.5));
     if let Some(ray) = hint
         && collect(f, view, t, work, Some(ray))
@@ -237,6 +238,7 @@ fn fit(
     } else {
         (forward, a.1)
     };
+    work.shooter = anchor;
     physics::visible_launch(scene, ray, anchor)
 }
 

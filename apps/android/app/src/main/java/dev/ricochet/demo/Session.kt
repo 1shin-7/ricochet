@@ -1,5 +1,7 @@
 package dev.ricochet.demo
 
+import dev.ricochet.session.MAX_REFLECTIONS
+
 import android.content.Context
 import android.graphics.Bitmap
 import dev.ricochet.core.*
@@ -7,7 +9,7 @@ import dev.ricochet.analysis.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
 data class Options(
-    val reflections:Int=6, val width:Float=2.5f, val opacity:Float=.7f,
+    val reflections:Int=MAX_REFLECTIONS, val width:Float=2.5f, val opacity:Float=.7f,
     val walls:Boolean=false, val nodes:Boolean=true, val adaptive:Boolean=true,
     val dump:Boolean=false, val fps:Int=90, val mbps:Int=6, val reserveMb:Int=512,
     val advice:Boolean=true, val policy:AimPolicy=AimPolicy.TOLERANCE,
@@ -17,7 +19,7 @@ data class Options(
     val activePolicy get()=policy.takeIf{advice}
 }
 data class LiveState(
-    val running:Boolean=false, val message:String="就绪", val edges:Int=0,
+    val running:Boolean=false, val message:String=localized(R.string.ready), val edges:Int=0,
     val reflections:Int=0, val trackingHz:Double=0.0, val captureHz:Double=0.0,
     val encodeHz:Double=0.0, val format:String="", val recordedUs:Long=0,
     val bytes:Long=0, val failure:String?=null
@@ -30,7 +32,7 @@ object Session {
     val revision=MutableStateFlow(0L)
     fun load(context:Context) {
         val p=context.getSharedPreferences("settings",0)
-        options.value=Options(p.getInt("reflections",6).coerceIn(0,24),
+        options.value=Options(p.getInt("reflections",MAX_REFLECTIONS).coerceIn(0,MAX_REFLECTIONS),
             p.getFloat("width",2.5f).coerceIn(1f,6f),p.getFloat("opacity",.7f).coerceIn(.2f,.8f),
             p.getBoolean("walls",false),p.getBoolean("nodes",true),p.getBoolean("adaptive",true),
             p.getBoolean("dump",false),p.getInt("fps",90).coerceIn(30,120),

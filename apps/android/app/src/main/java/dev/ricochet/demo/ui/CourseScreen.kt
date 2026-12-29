@@ -1,5 +1,7 @@
 package dev.ricochet.demo.ui
 
+import dev.ricochet.demo.localized
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -63,39 +65,40 @@ internal fun CourseScreen(course:Course,o:Options) {
     val controls:@Composable ()->Unit={
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.SpaceBetween){
-            Text(if(trial.complete)"全部命中" else "剩余 ${trial.targets.size} / $total",
+            Text(if(trial.complete)localized(R.string.all_targets_hit) else localized(R.string.remaining, trial.targets.size, total),
                 style=MaterialTheme.typography.titleMedium)
+            val impactError=trial.error
             val info=when{
-                trial.error!=null && !trial.flying -> "落点偏差 %.1f px".format(trial.error)
-                trial.flying -> "飞行中"
-                d.release?.ready==true -> "可松手"
-                else -> "${trace?.hits?.size ?: 0} 次反射"
+                impactError!=null && !trial.flying -> localized(R.string.impact_error_px, impactError)
+                trial.flying -> localized(R.string.in_flight)
+                d.release?.ready==true -> localized(R.string.release_now)
+                else -> localized(R.string.bounce_count, trace?.hits?.size ?: 0)
             }
             Text(info,style=MaterialTheme.typography.labelLarge)
         }
-        RangeSetting("时间",clock(trial.us),trial.us.toFloat(),0f..trial.durationUs.toFloat()){
+        RangeSetting(localized(R.string.time),clock(trial.us),trial.us.toFloat(),0f..trial.durationUs.toFloat()){
             playing=false
             apply(2,it.toLong())
         }
-        RangeSetting("方向","%.1f°".format(degrees),degrees.toFloat(),-180f..180f){apply(3,x=it.toDouble())}
+        RangeSetting(localized(R.string.angle),"%.1f°".format(degrees),degrees.toFloat(),-180f..180f){apply(3,x=it.toDouble())}
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            IconButton(onClick=::reset){Glyph(R.drawable.ic_reset,"重置关卡")}
+            IconButton(onClick=::reset){Glyph(R.drawable.ic_reset,localized(R.string.reset_level))}
             FilledTonalIconButton({
                 if(trial.complete || trial.us>=trial.durationUs)apply(2,0)
                 playing=!playing
             }){
                 when{
-                    playing->Glyph(R.drawable.ic_pause,"暂停")
-                    trial.complete || trial.us>=trial.durationUs->Glyph(R.drawable.ic_replay,"重播")
-                    else->Glyph(R.drawable.ic_play,"播放")
+                    playing->Glyph(R.drawable.ic_pause,localized(R.string.pause))
+                    trial.complete || trial.us>=trial.durationUs->Glyph(R.drawable.ic_replay,localized(R.string.restart))
+                    else->Glyph(R.drawable.ic_play,localized(R.string.play))
                 }
             }
             if(o.advice)FilledTonalIconButton({apply(7)},enabled=ready && suggested!=null){
-                Glyph(R.drawable.ic_aim,"采用建议方向")
+                Glyph(R.drawable.ic_aim,localized(R.string.use_suggested_aim))
             }
             Button(onClick=::fire,modifier=Modifier.weight(1f),enabled=ready,
-                contentPadding=PaddingValues(horizontal=8.dp,vertical=12.dp)){Text("开火")}
+                contentPadding=PaddingValues(horizontal=8.dp,vertical=12.dp)){Text(localized(R.string.fire))}
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=16.dp,vertical=8.dp)){

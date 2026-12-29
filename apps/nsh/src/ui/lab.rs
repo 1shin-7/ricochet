@@ -294,7 +294,7 @@ pub fn shot_buttons(ui: Ui) -> impl IntoElement {
         .gap_2()
         .child(icon_button(
             Icon::Target,
-            "采用建议方向",
+            i18n::use_suggested_aim(),
             move || {
                 busy(ui)
                     || !ui
@@ -305,7 +305,7 @@ pub fn shot_buttons(ui: Ui) -> impl IntoElement {
         ))
         .child(action(
             Icon::Start,
-            "开火",
+            i18n::fire(),
             true,
             move || busy(ui),
             move || ui.send(Command::Trial(Input::Release(None))),
@@ -320,13 +320,13 @@ pub fn controls(ui: Ui) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .child(section(Icon::Target, "试射"))
+                .child(section(Icon::Target, i18n::test_shot()))
                 .child(
                     text(move || {
                         ui.report.with(|r| match &r.lab {
-                            Some(f) if f.complete => "全部命中".into(),
-                            Some(f) if !f.trail.is_empty() => "飞行中".into(),
-                            _ => format!("剩余 {} 个目标", r.targets),
+                            Some(f) if f.complete => i18n::all_targets_hit().into(),
+                            Some(f) if !f.trail.is_empty() => i18n::in_flight().into(),
+                            _ => i18n::targets_left(r.targets),
                         })
                     })
                     .text_sm()
@@ -338,7 +338,7 @@ pub fn controls(ui: Ui) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .child(label("瞄准方向"))
+                .child(label(i18n::aim_direction()))
                 .child(
                     text(move || format!("{:.1}°", heading())).text_color(|| theme().foreground),
                 ),
@@ -350,7 +350,7 @@ pub fn controls(ui: Ui) -> impl IntoElement {
                 .items_center()
                 .px_2()
                 .child(rail(
-                    "瞄准方向",
+                    i18n::aim_direction(),
                     || 3599.,
                     move || (heading() * 10.).min(3599.),
                     apply,
@@ -364,7 +364,7 @@ pub fn controls(ui: Ui) -> impl IntoElement {
                 .gap_2()
                 .child(icon_button(
                     Icon::Reset,
-                    "重置关卡",
+                    i18n::reset_level(),
                     || false,
                     move || ui.send(Command::Trial(Input::Reset)),
                 ))
@@ -375,8 +375,8 @@ pub fn controls(ui: Ui) -> impl IntoElement {
             text(move || {
                 ui.report.with(|r| {
                     r.lab.as_ref().and_then(|f| f.error).map_or_else(
-                        || format!("{} 次反射", r.bounces),
-                        |e| format!("落点偏差 {e:.1} px"),
+                        || i18n::bounce_count(r.bounces),
+                        |e| i18n::impact_error_px(e),
                     )
                 })
             })

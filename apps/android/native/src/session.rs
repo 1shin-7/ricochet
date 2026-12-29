@@ -159,7 +159,7 @@ pub unsafe extern "system" fn Java_dev_ricochet_session_Bridge_step(
                             2 => Priority::Full,
                             _ => Priority::Fewer,
                         },
-                        limit: (config as usize & 31).min(24),
+                        limit: (config as usize & 31).min(lastwar::targeting::MAX_REFLECTIONS),
                     };
                     engine.configure(policy, config & 32 != 0, config & 512 != 0);
                     if let Some(t) = trial {

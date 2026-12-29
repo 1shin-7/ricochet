@@ -150,7 +150,7 @@ internal fun CourseCanvas(course:Course,trial:LabState,direction:V,trace:Trace?,
         )
     }
     Canvas(Modifier.aspectRatio(WIDTH/HEIGHT).clip(RoundedCornerShape(18.dp))
-        .semantics{contentDescription=course.name}.then(gestures)){
+        .semantics{contentDescription=course.localizedName}.then(gestures)){
         scale(size.width/WIDTH,size.height/HEIGHT,Offset.Zero){
             paintBoard(frame,path,direction,o.walls,false)
             trace?.let{paintPath(it,o,if(!trial.flying)o.opacity else o.opacity*.6f)}

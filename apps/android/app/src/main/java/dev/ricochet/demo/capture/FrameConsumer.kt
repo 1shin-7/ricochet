@@ -4,6 +4,7 @@ import android.media.ImageReader
 import dev.ricochet.analysis.*
 import dev.ricochet.core.*
 import dev.ricochet.demo.*
+import dev.ricochet.demo.R
 import dev.ricochet.platform.capture.*
 import dev.ricochet.session.AnalysisConfig
 import dev.ricochet.session.NativeSession
@@ -48,7 +49,7 @@ class FrameConsumer(
         val now=System.nanoTime()
         if(start==0L)start=now
         val s=route?.takeAnalysisStamp() ?: if(route==null)Stamp(++count,(now-start)/1000,image.timestamp,now)
-            else {image.close();writer?.fail("分析帧缺少时间戳");return}
+            else {image.close();writer?.fail(localized(R.string.missing_frame_timestamp));return}
         val options=Session.options.value
         last=s
         try {
@@ -87,10 +88,10 @@ class FrameConsumer(
                 val seconds=(now-reportAt)*1e-9
                 val recorded=encoder?.frames ?: 0L
                 val message=when {
-                    paused -> "助手界面已暂停分析"
-                    result==null -> "等待游戏画面"
-                    d?.trace==null -> "寻找瞄准线"
-                    else -> "正在追踪"
+                    paused -> localized(R.string.analysis_paused_while_the_assistant_is)
+                    result==null -> localized(R.string.waiting_for_game)
+                    d?.trace==null -> localized(R.string.looking_for_aim_guide)
+                    else -> localized(R.string.tracking)
                 }
                 Session.state.update{it.copy(message=message,edges=data?.plan?.scene?.edges?.size ?: 0,
                     reflections=d?.trace?.hits?.size ?: 0,trackingHz=fresh/seconds,
@@ -104,7 +105,7 @@ class FrameConsumer(
         }catch(e:Exception){
             writer?.accept(Event(s,Kind.FAILURE,"analysis ${e.javaClass.simpleName}"))
             publish(null,options)
-            Session.state.update{it.copy(message="分析失败")}
+            Session.state.update{it.copy(message=localized(R.string.analysis_failed))}
         }finally{image.close()}
     }
 }

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/i18n",
     "crates/layout",
     "crates/vision",
     "crates/geometry",
@@ -21,11 +22,12 @@ members = [
 default-members = ["crates/sdk", "games/lastwar", "apps/nsh"]
 
 [workspace.package]
-version = "0.5.1"
+version = "0.5.2"
 edition = "2024"
 publish = false
 
 [workspace.dependencies]
+i18n = { package = "ricochet-i18n", path = "crates/i18n" }
 action = { path = "crates/action" }
 sdk = { path = "crates/sdk" }
 sha2 = "0.11"

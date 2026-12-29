@@ -14,9 +14,9 @@ pub(super) fn size_button(ui: Ui) -> impl IntoElement {
         let app = current_window();
         let expanded = !compact.get();
         let (icon, title) = if expanded {
-            (Icon::Compact, "紧凑窗口")
+            (Icon::Compact, i18n::compact_window())
         } else {
-            (Icon::Expand, "展开窗口")
+            (Icon::Expand, i18n::expand_window())
         };
         icon_button(
             icon,
@@ -48,7 +48,7 @@ pub(super) fn size_button(ui: Ui) -> impl IntoElement {
 
 fn candidates(ui: Ui, rows: Vec<Target>) -> impl IntoElement {
     let mut group = radio_group()
-        .accessibility_label("可捕获窗口")
+        .accessibility_label(i18n::available_windows())
         .axis(Axis::Vertical)
         .gap_2();
     for target in rows {
@@ -56,7 +56,7 @@ fn candidates(ui: Ui, rows: Vec<Target>) -> impl IntoElement {
         let selected = move || ui.picker.with(|p| p.selection()) == Some(id);
         let disabled = !eligible(&target);
         let subtitle = if disabled {
-            format!("PID {}  ·  窗口不可用", target.pid)
+            i18n::no_process_window(target.pid)
         } else {
             format!(
                 "PID {}  ·  {} × {}",
@@ -134,7 +134,7 @@ fn candidates(ui: Ui, rows: Vec<Target>) -> impl IntoElement {
                 .child(
                     text(move || {
                         if ui.session(id).is_some() {
-                            "已加入"
+                            i18n::added()
                         } else {
                             ""
                         }
@@ -171,7 +171,7 @@ pub fn picker(ui: Ui) -> impl IntoElement {
             nsh_base::dialog()
                 .auto_focus(true)
                 .animation(animation)
-                .label("选择捕获窗口")
+                .label(i18n::choose_capture_window())
                 .on_cancel(move || ui.dismiss())
                 .child(
                     view()
@@ -189,7 +189,7 @@ pub fn picker(ui: Ui) -> impl IntoElement {
                                 .min_h(px(0.))
                                 .gap_4()
                                 .p_5()
-                                .child(title("选择窗口"))
+                                .child(title(i18n::choose_window()))
                                 .child(
                                     scroll().min_h(px(0.)).flex_1().child(
                                         view()
@@ -209,14 +209,14 @@ pub fn picker(ui: Ui) -> impl IntoElement {
                                         .gap_2()
                                         .child(icon_button(
                                             Icon::Refresh,
-                                            "重新扫描",
+                                            i18n::rescan(),
                                             || false,
                                             move || ui.scan(),
                                         ))
                                         .child(view().flex_1())
                                         .child(action(
                                             Icon::Close,
-                                            "取消",
+                                            i18n::cancel(),
                                             false,
                                             || false,
                                             move || ui.dismiss(),
@@ -225,9 +225,9 @@ pub fn picker(ui: Ui) -> impl IntoElement {
                                             action(
                                                 Icon::Target,
                                                 if attached.get() {
-                                                    "查看会话"
+                                                    i18n::view_session()
                                                 } else {
-                                                    "开始捕获"
+                                                    i18n::start_capture()
                                                 },
                                                 true,
                                                 || false,
@@ -244,10 +244,10 @@ pub fn picker(ui: Ui) -> impl IntoElement {
 fn capture(ui: Ui) -> impl IntoElement {
     let state = computed(move || {
         ui.picker.with(|p| match p.phase {
-            Phase::Scanning => ("扫描中", true),
-            Phase::Unavailable(_) => ("重新扫描", false),
-            _ if ui.pending_live() => ("连接中", true),
-            _ => ("捕获窗口", false),
+            Phase::Scanning => (i18n::scanning(), true),
+            Phase::Unavailable(_) => (i18n::rescan(), false),
+            _ if ui.pending_live() => (i18n::connecting(), true),
+            _ => (i18n::capture_window(), false),
         })
     });
     labeled_action(
@@ -289,14 +289,12 @@ fn process_state(ui: Ui) -> View {
         .child(
             text(move || {
                 ui.processes.with(|p| match p {
-                    None => "正在检查进程".to_string(),
-                    Some(Err(_)) => "无法读取进程列表".into(),
+                    None => i18n::checking_processes().to_string(),
+                    Some(Err(_)) => i18n::cannot_list_processes().into(),
                     Some(Ok(ids)) if ids.is_empty() => {
-                        format!("{} 未运行", crate::TARGET_LABEL)
+                        i18n::process_not_running(crate::TARGET_LABEL)
                     }
-                    Some(Ok(ids)) => {
-                        format!("{} · {} 个进程", crate::TARGET_LABEL, ids.len())
-                    }
+                    Some(Ok(ids)) => i18n::process_count(crate::TARGET_LABEL, ids.len()),
                 })
             })
             .text_sm()
@@ -317,7 +315,11 @@ fn sessions(ui: Ui, id: Id, small: bool) -> impl IntoElement {
                         format!(
                             "{}  ·  {}",
                             s.name,
-                            if s.playing { "捕获中" } else { "已暂停" }
+                            if s.playing {
+                                i18n::capturing()
+                            } else {
+                                i18n::paused()
+                            }
                         ),
                     )
                 })
@@ -335,13 +337,14 @@ fn sessions(ui: Ui, id: Id, small: bool) -> impl IntoElement {
                 .child(dynamic(move || {
                     let rows = choices.get();
                     if rows.len() > 1 {
-                        select_target("切换会话", id, rows, move |id| ui.choose(id)).into_element()
+                        select_target(i18n::switch_session(), id, rows, move |id| ui.choose(id))
+                            .into_element()
                     } else {
                         text(
                             rows.into_iter()
                                 .next()
                                 .map(|(_, s)| s)
-                                .unwrap_or_else(|| "连接中".into()),
+                                .unwrap_or_else(|| i18n::connecting().into()),
                         )
                         .truncate()
                         .font_weight(FontWeight::MEDIUM)
@@ -352,7 +355,7 @@ fn sessions(ui: Ui, id: Id, small: bool) -> impl IntoElement {
                 .child(
                     text(move || {
                         ui.session(id)
-                            .map(|_| format!("叠加层 · {}", ui.layers.status(id)))
+                            .map(|_| i18n::overlay_status(ui.layers.status(id)))
                             .unwrap_or_default()
                     })
                     .text_sm()
@@ -369,22 +372,22 @@ fn sessions(ui: Ui, id: Id, small: bool) -> impl IntoElement {
                     .child(icon_button(
                         if playing { Icon::Pause } else { Icon::Start },
                         if playing {
-                            "暂停捕获"
+                            i18n::pause_capture()
                         } else {
-                            "继续捕获"
+                            i18n::resume_capture()
                         },
                         || false,
                         move || ui.send(Command::Play(id, !playing)),
                     ))
                     .child(icon_button(
                         Icon::Stop,
-                        "停止捕获",
+                        i18n::stop_capture(),
                         || false,
                         move || ui.send(Command::Stop(id)),
                     ))
                     .child(icon_button(
                         Icon::Save,
-                        "导出当前分析帧",
+                        i18n::export_current_frame(),
                         move || !s.can_export,
                         move || ui.export(id),
                     ))
@@ -419,21 +422,25 @@ fn panel(ui: Ui, id: Id, narrow: bool) -> View {
                 .gap_2()
                 .pb_4()
                 .child(toggle(
-                    "实时预览",
+                    i18n::live_preview(),
                     move || ui.options(id).preview,
                     move |v| ui.edit(id, |o| o.preview = v),
                 ))
                 .child(disclosure(
                     Icon::Target,
-                    "瞄准策略",
+                    i18n::aim(),
                     settings::prediction_fields(ui, id),
                 ))
                 .child(disclosure(
                     Icon::Layers,
-                    "画面标记",
+                    i18n::markers(),
                     settings::layer_fields(ui, id, false),
                 ))
-                .child(disclosure(Icon::Live, "识别结果", media::readings(ui)));
+                .child(disclosure(
+                    Icon::Live,
+                    i18n::detection(),
+                    media::readings(ui),
+                ));
             let body = view().min_h(px(0.)).gap_4();
             if visible && !narrow {
                 body.flex_row()

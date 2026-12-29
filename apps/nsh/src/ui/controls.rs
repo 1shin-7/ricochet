@@ -534,34 +534,26 @@ pub fn rail(
 }
 pub fn reflections(ui: Ui, id: Id) -> impl IntoElement {
     let limit = move || ui.options(id).policy.limit as f64;
-    let typed = signal(None::<f64>);
     let apply = move |v: f64| {
-        let n = v.round().clamp(0., 24.) as usize;
+        let n = v
+            .round()
+            .clamp(0., lastwar::targeting::MAX_REFLECTIONS as f64) as usize;
         if n != ui.options(id).policy.limit {
             ui.edit(id, |o| o.policy.limit = n)
         }
-        typed.set(None);
     };
-    let focus = signal(false);
     let number = number_input()
-        .value(move || typed.get().unwrap_or_else(limit))
+        .value(limit)
         .min(0.)
-        .max(24.)
+        .max(lastwar::targeting::MAX_REFLECTIONS as f64)
         .step(1.)
-        .accessibility_label("最大反射次数")
-        .on_focus(move || focus.set(true))
+        .accessibility_label(i18n::bounce_limit())
         .on_change(move |v: &Option<f64>| {
-            if focus.get() {
-                typed.set(*v)
-            } else if let Some(n) = *v {
+            if let Some(n) = *v {
                 apply(n)
             }
         })
         .on_submit(move |v: &Option<f64>| apply(v.unwrap_or_else(limit)))
-        .on_blur(move || {
-            focus.set(false);
-            apply(typed.get().unwrap_or_else(limit));
-        })
         .w(px(110.))
         .h(px(34.))
         .flex_row()
@@ -573,16 +565,16 @@ pub fn reflections(ui: Ui, id: Id) -> impl IntoElement {
         .increment_button_style(|s| s.w(px(30.)).items_center().justify_center())
         .decrement_button(text("−").text_color(|| theme().primary))
         .increment_button(text("+").text_color(|| theme().primary));
-    view().gap_2().child(label("最大反射次数")).child(
+    view().gap_2().child(label(i18n::bounce_limit())).child(
         view()
             .flex_row()
             .items_center()
             .gap_3()
             .child(rail(
-                "最大反射次数",
-                || 24.,
+                i18n::bounce_limit(),
+                || lastwar::targeting::MAX_REFLECTIONS as f64,
                 limit,
-                move |v| typed.set(Some(v)),
+                apply,
                 apply,
             ))
             .child(number),

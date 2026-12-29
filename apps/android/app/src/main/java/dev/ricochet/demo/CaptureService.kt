@@ -39,15 +39,15 @@ class CaptureService:Service() {
         wm=getSystemService(WindowManager::class.java)
         Session.load(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("capture","屏幕捕获",NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel("capture",localized(R.string.screen_capture),NotificationManager.IMPORTANCE_LOW))
     }
     private fun notification(recording:Boolean):Notification {
         val flags=PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),flags)
         val stop=PendingIntent.getService(this,1,Intent(this,CaptureService::class.java).setAction("STOP"),flags)
         return Notification.Builder(this,"capture").setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle(if(recording)"Ricochet · 正在录屏" else "Ricochet · 正在分析")
-            .setContentIntent(open).addAction(Notification.Action.Builder(null,"停止助手",stop).build())
+            .setContentTitle(if(recording)localized(R.string.ricochet_recording) else localized(R.string.ricochet_analyzing))
+            .setContentIntent(open).addAction(Notification.Action.Builder(null,localized(R.string.stop_assistant),stop).build())
             .setOngoing(true).build()
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
@@ -61,10 +61,10 @@ class CaptureService:Service() {
         if(Build.VERSION.SDK_INT>=29)startForeground(1,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         else startForeground(1,notification)
         try {
-            check(Settings.canDrawOverlays(this)){"需要悬浮窗权限"}
+            check(Settings.canDrawOverlays(this)){localized(R.string.allow_display_over_other_apps)}
             val data=if(Build.VERSION.SDK_INT>=33)intent?.getParcelableExtra("data",Intent::class.java)
                 else @Suppress("DEPRECATION") intent?.getParcelableExtra<Intent>("data")
-            check(data!=null){"缺少屏幕捕获授权"}
+            check(data!=null){localized(R.string.screen_capture_permission_required)}
             val projection=checkNotNull(getSystemService(MediaProjectionManager::class.java)
                 .getMediaProjection(intent!!.getIntExtra("code",0),data))
             val bounds=if(Build.VERSION.SDK_INT>=30)wm.maximumWindowMetrics.bounds
@@ -74,10 +74,10 @@ class CaptureService:Service() {
                 {main.post{stopSelf()}})
             pipeline=capture
             attachOverlay()
-            Session.state.value=LiveState(true,"正在启动")
+            Session.state.value=LiveState(true,localized(R.string.starting))
             capture.start(bounds.width(),bounds.height())
         }catch(e:Exception){
-            Session.state.value=LiveState(false,"启动失败",failure=e.message)
+            Session.state.value=LiveState(false,localized(R.string.could_not_start),failure=e.message)
             stopSelf()
         }
         return START_NOT_STICKY
@@ -94,7 +94,7 @@ class CaptureService:Service() {
         overlay=null
         pipeline?.close()
         val state=Session.state.value
-        if(state.running)Session.state.value=LiveState(message="已停止",failure=state.failure)
+        if(state.running)Session.state.value=LiveState(message=localized(R.string.stopped),failure=state.failure)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

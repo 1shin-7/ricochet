@@ -10,7 +10,7 @@ import java.nio.ByteOrder
 internal object Bridge {
     init {
         try { System.loadLibrary("ricochet_jni") }
-        catch(error:UnsatisfiedLinkError){throw IllegalStateException("无法加载共享分析核心",error)}
+        catch(error:UnsatisfiedLinkError){throw IllegalStateException(sessionMessage("Could not load analysis engine", "无法加载共享分析核心"),error)}
     }
     external fun create(course:Int,live:Boolean):Long
     external fun destroy(handle:Long)
@@ -21,7 +21,7 @@ internal object Bridge {
 
     val resourceDigest:String by lazy {
         val data=ByteBuffer.allocateDirect(32)
-        check(resources(data,data.capacity())==data.capacity()){"无法读取共享核心资源摘要"}
+        check(resources(data,data.capacity())==data.capacity()){sessionMessage("Could not read engine resource digest", "无法读取共享核心资源摘要")}
         ByteArray(data.capacity()).also{data.get(it)}.toHexString()
     }
 }
@@ -53,7 +53,7 @@ object NativeTrace {
         b.putDouble(scene.edges.size.toDouble())
         for(e in scene.edges){point(e.a);point(e.b)}
         val count=Bridge.trace(b,b.capacity(),b.position())
-        check(count in 3..b.capacity()/8){"轨迹求解失败"}
+        check(count in 3..b.capacity()/8){sessionMessage("Trajectory calculation failed", "轨迹求解失败")}
         b.position(0);b.limit(count*8)
         fun readPoint()=V(b.double,b.double)
         val status=b.double.toInt()

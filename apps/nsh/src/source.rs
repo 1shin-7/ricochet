@@ -77,9 +77,9 @@ impl Source {
             .to_string_lossy()
             .to_ascii_lowercase();
         if ext == "zip" || path.is_dir() {
-            let r = journal::replay(path, true).map_err(|e| format!("转储读取失败 · {e}"))?;
+            let r = journal::replay(path, true).map_err(|e| i18n::could_not_read_archive(e))?;
             if r.paths == 0 || r.snapshots.is_empty() || r.mismatches != 0 {
-                return Err(format!("{} 条轨迹，{} 条不一致", r.paths, r.mismatches));
+                return Err(i18n::traces_mismatches(r.paths, r.mismatches));
             }
             Ok(Self::Dump(r.snapshots, 0))
         } else if Self::is_video(path) {
@@ -159,12 +159,8 @@ impl Source {
                     .saturating_add_signed(delta as isize)
                     .min(list.len() - 1);
                 let mut out = recorded(&list[*index], options);
-                out.label = format!(
-                    "转储   {} / {}   ·   {:.3} s",
-                    *index + 1,
-                    list.len(),
-                    list[*index].us as f64 / 1e6
-                );
+                out.label =
+                    i18n::recording_progress(*index + 1, list.len(), list[*index].us as f64 / 1e6);
                 out
             }
             Self::Lab(trial) => crate::lab::preview(trial, engine, delta, options),
@@ -184,7 +180,7 @@ impl Source {
                         engine.process(f, old.stamp, lastwar::client_area(f));
                     }
                 }
-                let pic = &v.current().ok_or("找不到当前画面")?.pic;
+                let pic = &v.current().ok_or(i18n::no_frame_available())?.pic;
                 let (trace, micros) = run(pic, Some(stamp), engine, false);
                 preview(
                     if annotations {
@@ -205,7 +201,7 @@ impl Source {
                     if w.closed() {
                         return Err(w
                             .failure()
-                            .unwrap_or_else(|| "窗口已关闭或采集已停止".into()));
+                            .unwrap_or_else(|| i18n::window_closed_or_capture_stopped().into()));
                     }
                     return Ok(None);
                 };

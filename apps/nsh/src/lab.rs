@@ -158,7 +158,8 @@ pub(crate) fn preview(
         has_advice: options.advice && (s.release.is_some() || s.advice.is_some()),
         error: trial.error().map(|e| e * PITCH),
     }));
-    out.label = COURSES[trial.index()].1.into();
+    let (key, name) = COURSES[trial.index()];
+    out.label = i18n::course(key, name).into();
     out.us = trial.us;
     out.position = (frame_of(trial.us), frame_of(trial.duration_us()) + 1);
     out.micros = begin.elapsed().as_micros();

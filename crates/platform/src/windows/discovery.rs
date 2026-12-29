@@ -350,30 +350,30 @@ mod native {
     }
 
     pub(crate) fn placement(id: u64) -> Result<Placement, &'static str> {
-        let (raw, pid) = identity(id).ok_or("窗口已失效")?;
+        let (raw, pid) = identity(id).ok_or(i18n::invalid_window())?;
         let hwnd = raw as HWND;
         if !identity_matches(hwnd, pid) {
-            return Err("窗口已关闭");
+            return Err(i18n::window_closed());
         }
         // SAFETY: Win32 only reads the window state. Recheck the owning
         // process after sampling the bounds in case the handle was recycled.
         if unsafe { IsIconic(hwnd) != 0 } {
-            return Err("窗口已最小化");
+            return Err(i18n::window_minimized());
         }
         if unsafe { GetForegroundWindow() != hwnd || IsWindowVisible(hwnd) == 0 } || cloaked(hwnd) {
-            return Err("等待前台");
+            return Err(i18n::waiting_for_focus());
         }
         let _dpi = DpiScope::enter();
-        let client = client_bounds(hwnd).ok_or("等待画面")?;
+        let client = client_bounds(hwnd).ok_or(i18n::waiting_for_a_frame())?;
         if !identity_matches(hwnd, pid) {
-            return Err("窗口已关闭");
+            return Err(i18n::window_closed());
         }
         Ok(client)
     }
 
     /// Pollable process metadata only. No window API is called on this path.
     pub fn processes(exe: &str) -> Result<Vec<u32>, String> {
-        matching_pids(exe).map_err(|e| format!("无法获取进程列表 · {e}"))
+        matching_pids(exe).map_err(|e| i18n::process_list_failed(e))
     }
 
     /// Enumerate candidate windows once per explicit scan request.
@@ -381,7 +381,7 @@ mod native {
         let _dpi = DpiScope::enter();
         let mut candidates = Vec::new();
         if !pids.is_empty() {
-            for window in Window::enumerate().map_err(|e| format!("无法枚举窗口 · {e}"))? {
+            for window in Window::enumerate().map_err(|e| i18n::window_list_failed(e))? {
                 let Ok(pid) = window.process_id() else {
                     continue;
                 };
@@ -423,7 +423,7 @@ mod native {
     pub(crate) fn locate(target: &Target, exe: &str) -> Result<Window, String> {
         // A previous scan binds a PID and HWND. Check that exact pair against
         // fresh process metadata and the current window, without a second scan.
-        let raw = handle_for(target, &processes(exe)?).ok_or("所选进程已退出，请重新扫描")?;
+        let raw = handle_for(target, &processes(exe)?).ok_or(i18n::process_ended_scan_again())?;
         let _dpi = DpiScope::enter();
         let hwnd = raw as HWND;
         let window = Window::from_raw_hwnd(hwnd);
@@ -432,15 +432,15 @@ mod native {
             || unsafe { !GetWindow(hwnd, GW_OWNER).is_null() }
             || cloaked(hwnd)
         {
-            return Err("所选窗口已关闭或重建，请重新扫描".into());
+            return Err(i18n::window_changed_scan_again().into());
         }
         if unsafe { IsIconic(hwnd) != 0 } {
-            return Err("请先还原游戏窗口".into());
+            return Err(i18n::restore_the_game_window_first().into());
         }
         if !client_rect(hwnd).is_some_and(|r| r.right > r.left && r.bottom > r.top)
             || !identity_matches(hwnd, target.pid)
         {
-            return Err("窗口已失效".into());
+            return Err(i18n::invalid_window().into());
         }
         Ok(window)
     }

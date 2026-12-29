@@ -57,7 +57,7 @@ enum Page {
 fn navigation(ui: Ui, small: bool) -> impl IntoElement {
     let mut list = tabs()
         .orientation(nsh_core::geometry::Axis::Vertical)
-        .accessibility_label("主导航")
+        .accessibility_label(i18n::navigation())
         .flex_col()
         .gap_1()
         .indicator_style(|s| {
@@ -67,10 +67,10 @@ fn navigation(ui: Ui, small: bool) -> impl IntoElement {
                 .bg(|| theme().sidebar_accent)
         });
     for (page, icon, name) in [
-        (Page::Live, Icon::Target, "捕获"),
-        (Page::Lab, Icon::Lab, "实验室"),
-        (Page::Replay, Icon::Replay, "回放"),
-        (Page::Settings, Icon::Settings, "设置"),
+        (Page::Live, Icon::Target, i18n::capture()),
+        (Page::Lab, Icon::Lab, i18n::lab()),
+        (Page::Replay, Icon::Replay, i18n::replay()),
+        (Page::Settings, Icon::Settings, i18n::settings()),
     ] {
         let selected = move || ui.page.get() == page;
         let ink = move || {
@@ -167,7 +167,7 @@ fn navigation(ui: Ui, small: bool) -> impl IntoElement {
                             .child(view().size_2().rounded_full().bg(|| theme().primary))
                             .when(!small, |v| {
                                 v.child(
-                                    text(format!("捕获中  {n}"))
+                                    text(i18n::capture_count(n))
                                         .text_sm()
                                         .text_color(|| theme().sidebar_foreground),
                                 )
@@ -204,7 +204,7 @@ fn notice(ui: Ui) -> impl IntoElement {
                 )
                 .child(icon_button(
                     Icon::Close,
-                    "关闭提示",
+                    i18n::dismiss(),
                     || false,
                     move || ui.notice(id, String::new()),
                 ))
@@ -214,6 +214,7 @@ fn notice(ui: Ui) -> impl IntoElement {
 
 #[component]
 pub fn Studio() -> impl IntoElement {
+    i18n::set_locale(nsh_core::element::locale().as_str());
     nsh_core::element::set_tokens(
         nsh_base::tokens_of(Some(include_str!("ui/theme.json"))).expect("Ricochet theme"),
     );

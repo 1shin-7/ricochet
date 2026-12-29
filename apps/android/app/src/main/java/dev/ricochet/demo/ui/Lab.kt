@@ -45,7 +45,7 @@ fun Lab(open:(Route)->Unit) {
     }
     Sheet {
         val sections=Courses.all.partition{it.periodUs>0}
-        for((title,levels) in listOf("动态关卡" to sections.first,"静态关卡" to sections.second)){
+        for((title,levels) in listOf(localized(R.string.moving_levels) to sections.first,localized(R.string.static_levels) to sections.second)){
             Text(title,style=MaterialTheme.typography.titleLarge)
             Column(verticalArrangement=Arrangement.spacedBy(ListItemDefaults.SegmentedGap)){
                 levels.forEachIndexed{index,course->
@@ -54,14 +54,14 @@ fun Lab(open:(Route)->Unit) {
                         shapes=fixedShapes(index,levels.size),colors=groupColors(),
                         leadingContent={CourseThumbnail(course)},
                         trailingContent={Glyph(R.drawable.ic_play,null)}
-                    ){Text(course.name)}
+                    ){Text(course.localizedName)}
                 }
             }
         }
         FilledTonalButton({importer.launch(arrayOf("image/*","video/*"))},Modifier.fillMaxWidth()){
             Glyph(R.drawable.ic_import_file,null)
             Spacer(Modifier.width(8.dp))
-            Text("导入截图或视频")
+            Text(localized(R.string.import_image_or_video))
         }
     }
 }
@@ -86,7 +86,7 @@ fun Imported(uri:Uri,o:Options){
         catch(_:Exception){error=true}
     }
     Sheet {
-        if(error)Text("无法读取媒体",color=MaterialTheme.colorScheme.error)
+        if(error)Text(localized(R.string.could_not_read_media),color=MaterialTheme.colorScheme.error)
         else bitmap?.let{InteractiveFrame(it,o)} ?: CircularProgressIndicator()
     }
 }
@@ -140,17 +140,17 @@ internal fun InteractiveFrame(bitmap:Bitmap,o:Options,prediction:Prediction?=nul
     s.suggestion?.let{advice->
         val a=atan2(advice.ray.direction.y,advice.ray.direction.x)
         FilledTonalButton({angle=a.toFloat()}){
-            Glyph(R.drawable.ic_aim,"采用建议方向")
+            Glyph(R.drawable.ic_aim,localized(R.string.use_suggested_aim))
             Spacer(Modifier.width(8.dp))
-            Text("%.1f° · %d 次反射".format(Math.toDegrees(a),advice.bounces))
+            Text(localized(R.string.aim_bounces, Math.toDegrees(a),advice.bounces))
         }
     }
-    RangeSetting("方向","${Math.toDegrees(angle.toDouble()).roundToInt()}°",angle,-PI.toFloat()..PI.toFloat()){angle=it}
+    RangeSetting(localized(R.string.angle),"${Math.toDegrees(angle.toDouble()).roundToInt()}°",angle,-PI.toFloat()..PI.toFloat()){angle=it}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
         val end=trace.points.last()
-        Stat("${end.x.roundToInt()}, ${end.y.roundToInt()}","落点")
-        Stat(trace.hits.size.toString(),"反射")
-        IconButton({angle=initial}){Glyph(R.drawable.ic_reset,"重置方向")}
+        Stat("${end.x.roundToInt()}, ${end.y.roundToInt()}",localized(R.string.impact))
+        Stat(trace.hits.size.toString(),localized(R.string.bounce))
+        IconButton({angle=initial}){Glyph(R.drawable.ic_reset,localized(R.string.reset_aim))}
     }
 }
 
@@ -159,7 +159,7 @@ fun FrameImage(bitmap:Bitmap,scene:Scene?,trace:Trace?,style:PathStyle?,o:Option
                modifier:Modifier=Modifier,showVideo:Boolean=true,suggestion:Suggestion?=null,release:ReleaseWindow?=null,shot:Trace?=null) {
     Box(Modifier.fillMaxWidth().height(420.dp),contentAlignment=Alignment.Center){
         Box(Modifier.heightIn(max=420.dp).aspectRatio(bitmap.width.toFloat()/bitmap.height).then(modifier)){
-            if(showVideo)Image(bitmap.asImageBitmap(),"关卡画面",Modifier.matchParentSize())
+            if(showVideo)Image(bitmap.asImageBitmap(),localized(R.string.level_view),Modifier.matchParentSize())
             else Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceContainer))
             if(scene!=null)PathLayer(scene,trace,style,o,Modifier.matchParentSize(),suggestion,release,shot)
         }

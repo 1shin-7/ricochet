@@ -53,7 +53,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+  <key>CFBundleDevelopmentRegion</key><string>en-US</string>
+  <key>CFBundleLocalizations</key><array><string>en-US</string><string>zh-Hans</string></array>
 </dict>
 </plist>
 PLIST

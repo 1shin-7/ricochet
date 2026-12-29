@@ -66,9 +66,9 @@ impl Picker {
         rows.sort_by_key(|t| !eligible(t));
         let Some(first) = rows.first().filter(|t| eligible(t)) else {
             let reason = if rows.is_empty() {
-                "未找到游戏窗口"
+                i18n::no_game_window_found()
             } else {
-                "请先还原游戏窗口"
+                i18n::restore_the_game_window_first()
             };
             self.phase = Phase::Unavailable(reason.into());
             return None;

@@ -1,5 +1,8 @@
 package dev.ricochet.platform.capture
 
+import dev.ricochet.demo.localized
+import dev.ricochet.demo.R
+
 import android.graphics.SurfaceTexture
 import android.opengl.*
 import android.opengl.EGL14.*
@@ -100,7 +103,7 @@ class FrameRouter(
         input.setDefaultBufferSize(width,height)
         input.setOnFrameAvailableListener({ f ->
             if(!closed && writer.failure==null)try { route(f) }
-            catch(e:Exception){writer.fail(e.message ?: "画面分发失败")}
+            catch(e:Exception){writer.fail(e.message ?: localized(R.string.frame_delivery_failed))}
         },handler)
         return Surface(input).also{source=it}
     }
@@ -138,9 +141,9 @@ class FrameRouter(
         check(eglMakeCurrent(display,surface,surface,context))
         glViewport(0,0,w,h)
         glDrawArrays(GL_TRIANGLE_STRIP,0,4)
-        check(glGetError()==GL_NO_ERROR){"GPU 绘制失败"}
+        check(glGetError()==GL_NO_ERROR){localized(R.string.gpu_rendering_failed)}
         check(EGLExt.eglPresentationTimeANDROID(display,surface,us*1000))
-        check(eglSwapBuffers(display,surface)){"GPU 提交失败"}
+        check(eglSwapBuffers(display,surface)){localized(R.string.gpu_submission_failed)}
     }
 
     fun close() {

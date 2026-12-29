@@ -3,6 +3,7 @@ package dev.ricochet.demo.capture
 import android.content.Context
 import dev.ricochet.session.EventRicochet
 import dev.ricochet.demo.*
+import dev.ricochet.demo.R
 import dev.ricochet.demo.storage.*
 import dev.ricochet.platform.capture.*
 import kotlinx.coroutines.flow.update
@@ -26,7 +27,7 @@ internal class CaptureAdapter(
     override fun changed(){Session.revision.update{it+1}}
     override fun configured(format:String,downgraded:Boolean,recording:Boolean){
         Session.state.update{it.copy(format=format,recordedUs=0,bytes=0,encodeHz=0.0,
-            failure=if(downgraded)"编码器能力受限，已降低规格" else if(recording)null else it.failure)}
+            failure=if(downgraded)localized(R.string.recording_quality_reduced_to_fit_encoder) else if(recording)null else it.failure)}
     }
     override fun failure(reason:String){Session.state.update{it.copy(failure=reason)}}
     override fun disableRecording(reason:String){

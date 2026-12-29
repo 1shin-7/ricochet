@@ -75,28 +75,28 @@ fun Assistant(o:Options,live:LiveState,permission:Boolean,change:(Options)->Unit
         Panel(true) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Mark(0)
-                Text(if(live.running)live.message else if(!permission)"需要悬浮窗权限" else live.message,
+                Text(if(live.running)live.message else if(!permission)localized(R.string.allow_display_over_other_apps) else live.message,
                     style=MaterialTheme.typography.headlineSmall)
             }
             if(live.running)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                Stat("%.1f".format(live.trackingHz),"追踪 Hz")
-                Stat(live.reflections.toString(),"反射次数")
-                Stat(live.edges.toString(),"碰撞边")
+                Stat("%.1f".format(live.trackingHz),localized(R.string.tracking_hz))
+                Stat(live.reflections.toString(),localized(R.string.bounces))
+                Stat(live.edges.toString(),localized(R.string.edges))
             }
             Button(onClick=if(live.running)stop else start,modifier=Modifier.fillMaxWidth(),
                 shapes=ButtonDefaults.shapes(),contentPadding=ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight)){
-                Text(when{ live.running->"停止助手";permission->"启动助手";else->"允许悬浮窗" })
+                Text(when{ live.running->localized(R.string.stop_assistant);permission->localized(R.string.start_assistant);else->localized(R.string.allow_overlay) })
             }
         }
         Panel {
-            SwitchRow("创建录屏转储",o.dump){change(o.copy(dump=it))}
+            SwitchRow(localized(R.string.record_screen_and_logs),o.dump){change(o.copy(dump=it))}
             if(o.dump || live.format.isNotEmpty()){
                 HorizontalDivider()
-                Text(live.format.ifBlank{"目标 ${o.fps} fps · ${o.mbps} Mbps"},style=MaterialTheme.typography.titleMedium)
+                Text(live.format.ifBlank{localized(R.string.target_fps_mbps, o.fps, o.mbps)},style=MaterialTheme.typography.titleMedium)
                 if(live.running){
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                        Stat("%.1f".format(live.captureHz),"捕获 Hz")
-                        Stat("%.1f".format(live.encodeHz),"编码 fps")
+                        Stat("%.1f".format(live.captureHz),localized(R.string.capture_hz))
+                        Stat("%.1f".format(live.encodeHz),localized(R.string.encoded_fps))
                     }
                     Text(clock(live.recordedUs)+"  ·  "+storage(live.bytes))
                 }

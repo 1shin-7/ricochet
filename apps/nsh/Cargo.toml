@@ -14,6 +14,7 @@ image = { workspace = true, features = ["ico"] }
 winresource = { version = "0.1.34", default-features = false }
 
 [dependencies]
+i18n.workspace = true
 runtime.workspace = true
 diagnostics.workspace = true
 vision.workspace = true

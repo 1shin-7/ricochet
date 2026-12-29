@@ -8,14 +8,14 @@ pub fn prediction_fields(ui: Ui, id: Id) -> View {
     view()
         .gap_4()
         .child(radios(
-            "选敌偏好",
-            ["容错大", "就近"],
+            i18n::target_selection(),
+            [i18n::widest_margin(), i18n::nearest()],
             move || ui.options(id).policy.nearest as usize,
             move |i| ui.edit(id, |o| o.policy.nearest = i == 1),
         ))
         .child(radios(
-            "跳弹优先级",
-            ["减少", "增多", "尽量满反射"],
+            i18n::bounce_preference(),
+            [i18n::fewer(), i18n::more(), i18n::maximum()],
             move || match ui.options(id).policy.priority {
                 Priority::Fewer => 0,
                 Priority::More => 1,
@@ -36,29 +36,29 @@ pub fn layer_fields(ui: Ui, id: Id, model: bool) -> View {
     view()
         .gap_1()
         .child(toggle(
-            "预测轨迹",
+            i18n::predicted_path(),
             move || ui.options(id).lines,
             move |v| ui.edit(id, |o| o.lines = v),
         ))
         .child(toggle(
-            "显示松手时轨迹",
+            i18n::show_path_at_release(),
             move || ui.options(id).shots,
             move |v| ui.edit(id, |o| o.shots = v),
         ))
         .child(toggle(
-            "射击时隐藏预测射线",
+            i18n::hide_prediction_during_flight(),
             move || ui.options(id).hide_when_firing,
             move |v| ui.edit(id, |o| o.hide_when_firing = v),
         ))
         .child(toggle(
-            "建议方向",
+            i18n::aim_guidance(),
             move || ui.options(id).advice,
             move |v| ui.edit(id, |o| o.advice = v),
         ))
         .child(dynamic(move || {
             advice.get().then(|| {
                 toggle(
-                    "移动平台松手区间",
+                    i18n::platform_release_zone(),
                     move || ui.options(id).positions,
                     move |v| ui.edit(id, |o| o.positions = v),
                 )
@@ -67,12 +67,12 @@ pub fn layer_fields(ui: Ui, id: Id, model: bool) -> View {
         .when(!model, |s| {
             s.child(rule())
                 .child(toggle(
-                    "敌人标记",
+                    i18n::target_markers(),
                     move || ui.options(id).targets,
                     move |v| ui.edit(id, |o| o.targets = v),
                 ))
                 .child(toggle(
-                    "墙体轮廓",
+                    i18n::wall_outlines(),
                     move || ui.options(id).walls,
                     move |v| ui.edit(id, |o| o.walls = v),
                 ))
@@ -98,15 +98,15 @@ fn swatch(dark: bool) -> View {
 }
 fn appearance(ui: Ui) -> View {
     let mut modes = radio_group()
-        .accessibility_label("颜色模式")
+        .accessibility_label(i18n::color_mode())
         .axis(Axis::Horizontal)
         .flex_row()
         .flex_wrap()
         .gap_3();
     for (mode, name) in [
-        (Mode::System, "跟随系统"),
-        (Mode::Light, "浅色"),
-        (Mode::Dark, "深色"),
+        (Mode::System, i18n::system()),
+        (Mode::Light, i18n::light()),
+        (Mode::Dark, i18n::dark()),
     ] {
         let selected = move || ui.prefs.get().mode == mode;
         let sample = view()
@@ -165,22 +165,26 @@ fn appearance(ui: Ui) -> View {
                 ),
         )
     }
-    card().child(section(Icon::Panel, "颜色模式")).child(modes)
+    card()
+        .child(section(Icon::Panel, i18n::color_mode()))
+        .child(modes)
 }
 
-const SECTIONS: [(&str, Icon); 3] = [
-    ("瞄准策略", Icon::Target),
-    ("画面标记", Icon::Layers),
-    ("外观", Icon::Panel),
-];
+fn sections() -> [(&'static str, Icon); 3] {
+    [
+        (i18n::aim(), Icon::Target),
+        (i18n::markers(), Icon::Layers),
+        (i18n::appearance(), Icon::Panel),
+    ]
+}
 fn menu(ui: Ui) -> impl IntoElement {
     let mut anchors = tabs()
         .orientation(Axis::Horizontal)
         .flex_row()
-        .accessibility_label("设置分类")
+        .accessibility_label(i18n::settings_categories())
         .gap_2()
         .indicator_style(|s| s.bottom(px(0.)).h(px(2.)).bg(|| theme().primary));
-    for (i, (name, icon)) in SECTIONS.into_iter().enumerate() {
+    for (i, (name, icon)) in sections().into_iter().enumerate() {
         let current = move || ui.sector.get() == i;
         let ink = move || {
             if current() {
@@ -212,7 +216,7 @@ fn menu(ui: Ui) -> impl IntoElement {
 }
 fn index(ui: Ui, details: Signal<bool>) -> impl IntoElement {
     let mut list = card().gap_1().p_2();
-    for (i, (name, icon)) in SECTIONS.into_iter().enumerate() {
+    for (i, (name, icon)) in sections().into_iter().enumerate() {
         list = list.child(
             button()
                 .accessibility_label(name)
@@ -246,17 +250,21 @@ fn panel(ui: Ui) -> impl IntoElement {
             .child(dynamic(move || match ui.sector.get() {
                 0 => view()
                     .gap_3()
-                    .child(label("新会话默认值"))
+                    .child(label(i18n::session_settings()))
                     .child(card().child(prediction_fields(ui, 0))),
                 1 => view()
                     .gap_3()
-                    .child(label("新会话默认值"))
+                    .child(label(i18n::session_settings()))
                     .child(card().child(layer_fields(ui, 0, false)))
-                    .child(card().child(section(Icon::Image, "实时捕获")).child(toggle(
-                        "显示实时预览",
-                        move || ui.options(0).preview,
-                        move |v| ui.edit(0, |o| o.preview = v),
-                    ))),
+                    .child(
+                        card()
+                            .child(section(Icon::Image, i18n::live_capture()))
+                            .child(toggle(
+                                i18n::show_live_preview(),
+                                move || ui.options(0).preview,
+                                move |v| ui.edit(0, |o| o.preview = v),
+                            )),
+                    ),
                 _ => appearance(ui),
             })),
     )
@@ -274,14 +282,19 @@ pub fn workspace(ui: Ui, small: bool) -> impl IntoElement {
                 .gap_2()
                 .child(dynamic(move || {
                     details.get().then(|| {
-                        icon_button(Icon::Back, "返回设置", || false, move || details.set(false))
+                        icon_button(
+                            Icon::Back,
+                            i18n::back_to_settings(),
+                            || false,
+                            move || details.set(false),
+                        )
                     })
                 }))
                 .child(dynamic(move || {
                     title(if small && details.get() {
-                        SECTIONS[ui.sector.get()].0
+                        sections()[ui.sector.get()].0
                     } else {
-                        "设置"
+                        i18n::settings()
                     })
                 })),
         )

@@ -88,6 +88,45 @@ impl Shots {
     }
 }
 
+// Stationary levels have no carrier pose. Project the coat onto the first
+// guide, then refine once where two sufficiently distinct guide lines meet.
+// The dash nearest the pistol may be hidden and is not a stable reference.
+struct StationaryPivot {
+    center: V,
+    first: Option<Ray>,
+}
+
+impl StationaryPivot {
+    fn new(ray: Ray, actor: Option<V>) -> Self {
+        let reach = actor
+            .map(|p| (ray.origin - p).dot(ray.direction))
+            .filter(|d| (-0.5..=7.5).contains(d))
+            .unwrap_or(2.4);
+        Self {
+            center: ray.origin - ray.direction * reach,
+            first: Some(ray),
+        }
+    }
+
+    fn observe(&mut self, ray: Ray, actor: Option<V>) {
+        if actor.is_some_and(|p| (p - self.center).len() > 2.0) {
+            *self = Self::new(ray, actor);
+            return;
+        }
+        let Some(first) = self.first else { return };
+        let det = first.direction.cross(ray.direction);
+        if det.abs() < 0.5 {
+            return;
+        }
+        let t = (ray.origin - first.origin).cross(ray.direction) / det;
+        let point = first.origin + first.direction * t;
+        if (point - self.center).len() <= 1.2 && (point - ray.origin).dot(ray.direction) <= 0.5 {
+            self.center = point;
+            self.first = None;
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Engine {
     pub policy: Policy,
@@ -96,6 +135,7 @@ pub struct Engine {
     pub models: usize,
     pub kind: Kind,
     pub pivot: Option<V>,
+    stationary: Option<StationaryPivot>,
     pub advice: Option<Candidate>,
     pub window: Option<Window>,
     pub layers: Layers,
@@ -142,7 +182,8 @@ impl Engine {
         self.locked_targets.clear();
         self.uncertain_since = None;
     }
-    pub fn set_policy(&mut self, policy: Policy) {
+    pub fn set_policy(&mut self, mut policy: Policy) {
+        policy.limit = policy.limit.min(MAX_REFLECTIONS);
         if self.policy != policy {
             self.policy = policy;
             self.clear_paths()
@@ -232,26 +273,26 @@ impl Engine {
         }
         let ray = if delta.len() > 1e-6 {
             let pivot = self.pivot_for(board, aim);
-            projected(aim, pivot.origin, delta, self.fit.point)
+            let on_guide =
+                aim.origin + aim.direction * (pivot.origin - aim.origin).dot(aim.direction);
+            projected(aim, on_guide, delta, self.fit.point)
         } else {
             aim
         };
         Some(scene_field(&board.scene, next, other, &targets).solve(ray, self.policy.limit))
     }
     fn pivot_for(&self, board: &Board, aim: Ray) -> Ray {
-        if !self.precise
-            && let Some(b) = board.body
-        {
-            let anchor = b.center - V(0., 2.65);
-            Ray {
-                origin: aim.origin + aim.direction * ((anchor - aim.origin).dot(aim.direction)),
-                ..aim
-            }
+        let origin = if self.precise {
+            aim.origin
+        } else if let Some(body) = board.body {
+            body.center - V(0., 2.65)
         } else {
-            aim
-        }
+            self.stationary.as_ref().map_or(aim.origin, |p| p.center)
+        };
+        Ray { origin, ..aim }
     }
     fn clear_motion(&mut self) {
+        self.stationary = None;
         self.measured_aim_us = None;
         self.motion = Tracker::default();
         self.other_motion = Tracker::default();
@@ -319,6 +360,15 @@ impl Engine {
             }
         }
         if let Some(ray) = board.aim {
+            if !precise && board.body.is_none() {
+                let actor = self.work.event.shooter.take();
+                let p = self
+                    .stationary
+                    .get_or_insert_with(|| StationaryPivot::new(ray, actor));
+                p.observe(ray, actor);
+            } else {
+                self.stationary = None;
+            }
             self.measured_aim_us = Some(now);
             self.fit.observe(now, ray);
         }
@@ -537,6 +587,53 @@ impl Session for Engine {
         self.accept(observation.board?, self.work.event.secondary, time, false)
     }
 }
+#[test]
+fn rotating_muzzle_preserves_advice_but_moves_measured_trace() {
+    let mut engine = Engine::default();
+    let center = V(8., 21.);
+    let mut board = Board {
+        transform: Transform {
+            left: 0.,
+            floor: 42.,
+            pitch: 1.,
+        },
+        cells: vec![0; 840],
+        scene: std::sync::Arc::new(Scene {
+            size: V(20., 42.),
+            edges: vec![],
+        }),
+        targets: vec![Target {
+            center: V(15., 15.),
+            radius: 1.,
+            velocity: V::default(),
+        }],
+        body: None,
+        ammo: Some(6),
+        aim: None,
+    };
+    let mut initial = None;
+    for (id, angle) in [0., 0.9, 2.2, 4.5, 5.9].into_iter().enumerate() {
+        let direction = V(1., 0.).rotated(angle);
+        let origin = center + direction * (2.4 + id as f64 * 0.15);
+        board.aim = Some(Ray { origin, direction });
+        let trace = engine
+            .update(
+                board.clone(),
+                Stamp {
+                    id: id as u64,
+                    us: id as u64 * 33_333,
+                    revision: 1,
+                },
+            )
+            .unwrap();
+        assert!((trace.points[0] - origin).len() < 1e-6);
+        let pivot = engine.pivot.unwrap();
+        let route = engine.advice.as_ref().unwrap();
+        assert!((pivot - center).len() < 1e-6);
+        assert!(route.dir.dot(*initial.get_or_insert(route.dir)) > 0.999999);
+    }
+}
+
 #[test]
 fn stationary_aim_reuses_the_sweep_until_a_collision_input_changes() {
     use std::sync::Arc;

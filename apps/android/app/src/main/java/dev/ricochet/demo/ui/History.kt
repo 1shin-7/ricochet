@@ -36,10 +36,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
 import java.io.File
 
-private enum class DumpAction(val label:String,val success:String,val icon:Int) {
-    Rename("重命名","已重命名",R.drawable.ic_edit),
-    Export("导出","已导出",R.drawable.ic_export),
-    Delete("删除","已删除",R.drawable.ic_delete)
+private enum class DumpAction(private val labelRes:Int,private val successRes:Int,val icon:Int) {
+    Rename(R.string.rename,R.string.renamed,R.drawable.ic_edit),
+    Export(R.string.export,R.string.exported,R.drawable.ic_export),
+    Delete(R.string.delete,R.string.deleted,R.drawable.ic_delete);
+
+    val label get()=localized(labelRes)
+    val success get()=localized(successRes)
 }
 
 @Composable
@@ -64,7 +67,7 @@ fun History(page:Page,wide:Boolean,items:List<Recording>,selected:Recording?,sto
                 Session.revision.update{it+1}
                 if(done==DumpAction.Delete && selected?.id==target)back()
                 action=null
-            }catch(e:Exception){feedback=e.message ?: "操作失败"}
+            }catch(e:Exception){feedback=e.message ?: localized(R.string.operation_failed)}
             finally{pending=false}
         }
     }
@@ -97,17 +100,17 @@ fun History(page:Page,wide:Boolean,items:List<Recording>,selected:Recording?,sto
                         searchBarState=searchBar,
                         onSearch={focus.clearFocus();scope.launch{searchBar.animateToCollapsed()}},
                         modifier=Modifier.fillMaxWidth(),
-                        placeholder={Text("搜索转储")},
+                        placeholder={Text(localized(R.string.search_recordings))},
                         leadingIcon={Icon(painterResource(R.drawable.ic_search),null)},
                         trailingIcon={
                             if(query.isNotEmpty())IconButton({search.clearText()}){
-                                Icon(painterResource(R.drawable.ic_close),"清空搜索")
+                                Icon(painterResource(R.drawable.ic_close),localized(R.string.clear_search))
                             }
                         }
                     )
                 }
                 val filtered=items.filter{it.title.contains(query,true) || it.status.contains(query)}
-                if(filtered.isEmpty())Text(if(items.isEmpty())"暂无转储" else "没有匹配记录",Modifier.padding(20.dp))
+                if(filtered.isEmpty())Text(if(items.isEmpty())localized(R.string.no_recordings_yet) else localized(R.string.no_matching_recordings),Modifier.padding(20.dp))
                 var expanded by rememberSaveable{mutableStateOf("")}
                 LazyColumn(contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),
                     verticalArrangement=Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -117,7 +120,7 @@ fun History(page:Page,wide:Boolean,items:List<Recording>,selected:Recording?,sto
                 }
             }
             if(page==Page.Detail) {
-                if(selected==null) Text("找不到记录",Modifier.padding(24.dp))
+                if(selected==null) Text(localized(R.string.recording_not_found),Modifier.padding(24.dp))
                 else Sheet(Modifier.weight(1.25f)){
                     Panel(true){
                         Text(selected.title,style=MaterialTheme.typography.headlineSmall)
@@ -129,10 +132,10 @@ fun History(page:Page,wide:Boolean,items:List<Recording>,selected:Recording?,sto
                                 Button({open(Route(Page.Playback,selected.id))},Modifier.weight(1f)){
                                     Glyph(R.drawable.ic_play,null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("回放与事件")
+                                    Text(localized(R.string.replay_and_events))
                                 }
                                 FilledTonalIconButton({open(Route(Page.Reanalysis,selected.id))}){
-                                    Glyph(R.drawable.ic_analyze,"批量重新分析")
+                                    Glyph(R.drawable.ic_analyze,localized(R.string.reanalyze_all_frames))
                                 }
                             }
                         }
@@ -147,12 +150,12 @@ fun History(page:Page,wide:Boolean,items:List<Recording>,selected:Recording?,sto
     if(record!=null && action!=null) {
         val name=key(record.id){rememberTextFieldState(record.title)}
         val deleting=action==DumpAction.Delete
-        AlertDialog(onDismissRequest={if(!pending)action=null},title={Text(if(deleting)"删除「${record.title}」？" else "重命名")},
+        AlertDialog(onDismissRequest={if(!pending)action=null},title={Text(if(deleting)localized(R.string.confirm_delete_title, record.title) else localized(R.string.rename))},
             text={
                 Column {
-                    if(deleting)Text("将永久删除本机上的视频、分析日志和快照。")
+                    if(deleting)Text(localized(R.string.confirm_delete_body))
                     else OutlinedTextField(
-                        state=name, label={Text("名称")},
+                        state=name, label={Text(localized(R.string.name))},
                         shape=OutlinedTextFieldDefaults.roundedShape,
                         colors=OutlinedTextFieldDefaults.tonalColors(),
                         labelPosition=TextFieldLabelPosition.Inside(),
@@ -166,12 +169,12 @@ fun History(page:Page,wide:Boolean,items:List<Recording>,selected:Recording?,sto
             },confirmButton={
                 if(deleting)Button({perform(DumpAction.Delete){store.delete(record)}},enabled=!pending,
                     colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,
-                        contentColor=MaterialTheme.colorScheme.onError)){Text("删除")}
+                        contentColor=MaterialTheme.colorScheme.onError)){Text(localized(R.string.delete))}
                 else Button({
                     val title=name.text.toString()
                     perform(DumpAction.Rename){store.rename(record,title)}
-                },enabled=name.text.isNotBlank()&&!pending){Text("确定")}
-            },dismissButton={TextButton({action=null},enabled=!pending){Text("取消")}})
+                },enabled=name.text.isNotBlank()&&!pending){Text(localized(R.string.ok))}
+            },dismissButton={TextButton({action=null},enabled=!pending){Text(localized(R.string.cancel))}})
     }
 }
 
@@ -227,7 +230,7 @@ private fun SwipeRow(item:Recording,index:Int,count:Int,expanded:String,reveal:(
                 supportingContent={Text("${item.status} · ${clock(item.durationUs)} · ${storage(item.bytes)}")},
                 trailingContent={
                     if(!item.active)Box {
-                        IconButton({menu=true}){Mark(4,"更多操作")}
+                        IconButton({menu=true}){Mark(4,localized(R.string.more_actions))}
                         DropdownMenu(menu,{menu=false}){
                             for(action in DumpAction.entries)DropdownMenuItem({Text(action.label)}, {act(action)},
                                 leadingIcon={Glyph(action.icon,null)})

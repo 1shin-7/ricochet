@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.ricochet.demo.*
+import dev.ricochet.demo.R
 import kotlin.math.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import android.graphics.Bitmap
@@ -29,31 +30,31 @@ import dev.ricochet.demo.storage.Recording
 import kotlinx.coroutines.*
 
 private val Kind.label:String get()=when(this){
-    Kind.CAPTURE->"捕获"
-    Kind.ENCODED->"视频编码"
-    Kind.ANALYSIS->"分析"
-    Kind.ADVICE->"瞄准建议"
-    Kind.MODEL->"碰撞模型"
-    Kind.TURN->"平台折返"
-    Kind.SHOT->"开火"
-    Kind.TRANSITION->"转场"
-    Kind.LOST->"丢失瞄准"
-    Kind.JUMP->"落点突变"
-    Kind.MAP_REQUEST->"地图重建"
-    Kind.MAP_RESULT->"地图结果"
-    Kind.FALLBACK_REQUEST->"回退搜索"
-    Kind.FALLBACK_RESULT->"回退结果"
-    Kind.GAP->"帧间隔异常"
-    Kind.FAILURE->"异常"
-    Kind.SNAPSHOT->"无损快照"
-    Kind.PUBLISH->"发布"
-    Kind.DRAW->"绘制"
-    Kind.RESET->"清空追踪"
-    Kind.SUPERSEDED->"跳过"
-    Kind.GRID->"格点观测"
-    Kind.LAUNCH->"发射点校正"
-    Kind.FIRST_HIT->"首撞切换"
-    Kind.CORNER->"边角判定"
+    Kind.CAPTURE->localized(R.string.capture)
+    Kind.ENCODED->localized(R.string.video_encoding)
+    Kind.ANALYSIS->localized(R.string.analysis)
+    Kind.ADVICE->localized(R.string.aim_guidance)
+    Kind.MODEL->localized(R.string.collision_model)
+    Kind.TURN->localized(R.string.platform_reversal)
+    Kind.SHOT->localized(R.string.fire)
+    Kind.TRANSITION->localized(R.string.transition)
+    Kind.LOST->localized(R.string.aim_lost)
+    Kind.JUMP->localized(R.string.impact_point_changed)
+    Kind.MAP_REQUEST->localized(R.string.map_rebuild)
+    Kind.MAP_RESULT->localized(R.string.map_result)
+    Kind.FALLBACK_REQUEST->localized(R.string.fallback_search)
+    Kind.FALLBACK_RESULT->localized(R.string.fallback_result)
+    Kind.GAP->localized(R.string.irregular_frame_interval)
+    Kind.FAILURE->localized(R.string.error)
+    Kind.SNAPSHOT->localized(R.string.lossless_snapshot)
+    Kind.PUBLISH->localized(R.string.publish)
+    Kind.DRAW->localized(R.string.draw)
+    Kind.RESET->localized(R.string.reset_tracking)
+    Kind.SUPERSEDED->localized(R.string.skip)
+    Kind.GRID->localized(R.string.grid_observation)
+    Kind.LAUNCH->localized(R.string.origin_correction)
+    Kind.FIRST_HIT->localized(R.string.first_collision_changed)
+    Kind.CORNER->localized(R.string.corner_detection)
     else->name
 }
 
@@ -62,7 +63,7 @@ fun Review(item:Recording,key:Route,options:Options,open:(Route)->Unit) {
     var error by remember{mutableStateOf<String?>(null)}
     val data by produceState<Timeline?>(null,item.id){
         try{value=withContext(Dispatchers.IO){Timeline(item.dir,NativeTrace.replay())}}
-        catch(e:Exception){error=e.message ?: "读取失败"}
+        catch(e:Exception){error=e.message ?: localized(R.string.could_not_read_recording)}
     }
     val timeline=data
     when {
@@ -70,7 +71,7 @@ fun Review(item:Recording,key:Route,options:Options,open:(Route)->Unit) {
         timeline==null -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
         key.page==Page.Event -> EventDetail(timeline,key.frame,open)
         timeline.samples.isEmpty() -> Sheet{
-            Text("没有完整视频片段")
+            Text(localized(R.string.no_complete_video_segments))
             Highlights(timeline){open(Route(Page.Event,item.id,it))}
         }
         key.page==Page.Reanalysis -> Reanalyze(timeline,options,open)
@@ -150,7 +151,7 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
             }
             playing=false
         }catch(e:CancellationException){throw e}
-        catch(e:Exception){playing=false;failure=e.message ?: "视频解码失败"}
+        catch(e:Exception){playing=false;failure=e.message ?: localized(R.string.video_decoding_failed)}
     }
     val s=samples[index].stamp
     val displayed=shown?.index ?: preview?.index ?: picture?.index
@@ -158,7 +159,7 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
     val e=events.firstOrNull{it.kind==Kind.ANALYSIS}
     val draw=events.lastOrNull{it.kind==Kind.DRAW}
     Sheet {
-        if(!t.intact || !t.closed || t.issues>0)Text("存在未封装数据或帧间隔异常",color=MaterialTheme.colorScheme.error)
+        if(!t.intact || !t.closed || t.issues>0)Text(localized(R.string.incomplete_recording_or_irregular_frame_timing),color=MaterialTheme.colorScheme.error)
         Box(Modifier.fillMaxWidth().height(420.dp),contentAlignment=Alignment.Center){
             when{
                 shown!=null -> FrameImage(shown.bitmap,shown.model,shown.trace,shown.style,
@@ -184,41 +185,41 @@ private fun Player(t:Timeline,frameId:Long,o:Options,open:(Route)->Unit){
             FilledTonalButton({speed=(speed+1)%rates.size},Modifier.padding(start=12.dp),
                 contentPadding=PaddingValues(horizontal=12.dp)){Text("${rates[speed]}×")}
         }
-        Segments(listOf("原视频","已记录","重分析"),mode){
+        Segments(listOf(localized(R.string.original),localized(R.string.recorded),localized(R.string.reanalyzed)),mode){
             if(mode!=it){dragging=false;playing=false;picture=null;mode=it}
         }
-        if(mode!=0)SwitchRow("叠加到原视频",overlayVideo){overlayVideo=it}
+        if(mode!=0)SwitchRow(localized(R.string.overlay_on_video),overlayVideo){overlayVideo=it}
         PrimaryTabRow(selectedTabIndex=tab){
-            listOf("轨迹","场景","事件").forEachIndexed{i,name->Tab(tab==i,{tab=i},text={Text(name)})}
+            listOf(localized(R.string.trajectory),localized(R.string.scene),localized(R.string.events)).forEachIndexed{i,name->Tab(tab==i,{tab=i},text={Text(name)})}
         }
         when(tab) {
             0->{
                 val trace=if(mode==0)e?.decision?.trace else shown?.trace
                 val end=trace?.points?.lastOrNull()
-                Text(if(shown==null)"" else if(end==null)"此帧无预测" else "落点  ${end.x.roundToInt()}, ${end.y.roundToInt()}    ·    ${trace.hits.size} 次反射")
-                if(draw!=null && draw.stamp.receivedNs>0)Text("接收到绘制  %.2f ms".format(
+                Text(if(shown==null)"" else if(end==null)localized(R.string.no_prediction_for_this_frame) else localized(R.string.impact_bounces, end.x.roundToInt(), end.y.roundToInt(), trace.hits.size))
+                if(draw!=null && draw.stamp.receivedNs>0)Text(localized(R.string.capture_to_draw_ms,
                     (draw.emittedNs-draw.stamp.receivedNs)/1e6))
                 if(e?.decision?.trace!=null){
                     val error=remember(t,e){t.replay.compare(e)}
-                    Text("求解重放最大偏差  $error px")
+                    if(error!=null) Text(localized(R.string.maximum_replay_error_px, error))
                 }
                 shown?.decision?.suggestion?.let{advice->
                     val d=advice.ray.direction
-                    Text("建议 %.2f° · 容错 %.2f° · %d 次反射".format(Math.toDegrees(atan2(d.y,d.x)),advice.span,advice.bounces))
+                    Text(localized(R.string.aim_margin_bounces, Math.toDegrees(atan2(d.y,d.x)),advice.span,advice.bounces))
                 }
             }
             1->{
                 val edges=if(mode==0)e?.let{t.rendered(it)}?.edges else shown?.model?.edges
-                if(shown!=null)Text("模型 ${shown.modelId}    ·    ${edges?.size ?: 0} 条碰撞边")
+                if(shown!=null)Text(localized(R.string.model_edges, shown.modelId, edges?.size ?: 0))
                 shown?.decision?.let{decision->
                     for(p in listOfNotNull(decision.platform,decision.companionBody)){
-                        Text("平台 #${p.id}  (${p.center.x.roundToInt()}, ${p.center.y.roundToInt()})  " +
+                        Text(localized(R.string.platform, p.id, p.center.x.roundToInt(), p.center.y.roundToInt()) +
                             "(${p.velocity.roundToInt()}, ${p.vy.roundToInt()}) px/s")
                     }
                 }
             }
             else->{
-                TextButton({playing=false;open(Route(Page.Event,t.dir.name,s.id))}){Text("查看本帧 ${events.size} 个事件")}
+                TextButton({playing=false;open(Route(Page.Event,t.dir.name,s.id))}){Text(localized(R.string.view_events, events.size))}
                 Highlights(t){id->
                     playing=false
                     val near=t.nearest(id)
@@ -249,7 +250,7 @@ private fun EventTicks(t:Timeline,duration:Long){
 @Composable
 private fun Highlights(t:Timeline,select:(Long)->Unit){
     var filter by rememberSaveable{mutableIntStateOf(0)}
-    Segments(listOf("全部","开火","地图","异常"),filter){filter=it}
+    Segments(listOf(localized(R.string.all),localized(R.string.fire),localized(R.string.map),localized(R.string.error)),filter){filter=it}
     val items=remember(filter,t){t.highlights.filter{when(filter){
         1->it.kind==Kind.SHOT
         2->it.kind in setOf(Kind.MODEL,Kind.MAP_REQUEST,Kind.TRANSITION)
@@ -271,14 +272,14 @@ private fun EventDetail(t:Timeline,id:Long,open:(Route)->Unit) {
     val at=log.firstOrNull()?.stamp ?: sample?.takeIf{it.id==id}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item{Text("#$id   ${at?.let{clock(it.us)}.orEmpty()}",style=MaterialTheme.typography.headlineSmall)}
-        if(sample?.id!=id)item{Text("此源帧没有对应的视频画面")}
+        if(sample?.id!=id)item{Text(localized(R.string.no_video_for_this_source_frame))}
         itemsIndexed(log){_,e->
             Panel {
                 Text(e.kind.label,style=MaterialTheme.typography.titleMedium)
-                Text("帧 ${e.stamp.id} · ${e.stamp.us} µs · 耗时 ${e.durationUs} µs")
-                if(e.kind==Kind.ENCODED) Text("片段 ${e.model} · PTS ${e.source} µs")
+                Text(localized(R.string.frame_timing, e.stamp.id, e.stamp.us, e.durationUs))
+                if(e.kind==Kind.ENCODED) Text(localized(R.string.segment_pts, e.model, e.source))
                 else if(e.source!=id && e.source>0)
-                    TextButton({open(Route(Page.Event,t.dir.name,e.source))}){Text("来源帧 #${e.source}")}
+                    TextButton({open(Route(Page.Event,t.dir.name,e.source))}){Text(localized(R.string.source_frame, e.source))}
                 SelectionContainer {
                     Text("sourceNs=${e.stamp.sourceNs}\nreceivedNs=${e.stamp.receivedNs}\nemittedNs=${e.emittedNs}\nmodel=${e.model}\n${e.note}\n"+
                         (e.decision?.toString() ?: e.scene?.toString().orEmpty()),fontFamily=FontFamily.Monospace,
@@ -317,20 +318,20 @@ private fun Reanalyze(t:Timeline,o:Options,open:(Route)->Unit) {
                 }
             }
         }catch(e:CancellationException){throw e}
-        catch(e:Exception){failure=e.message ?: "重新分析失败"}
+        catch(e:Exception){failure=e.message ?: localized(R.string.reanalysis_failed)}
     }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(ListItemDefaults.SegmentedGap)){
         item {
             Panel(true){
-                Text("$count / ${t.samples.size} 帧",style=MaterialTheme.typography.headlineSmall)
+                Text(localized(R.string.frames, count, t.samples.size),style=MaterialTheme.typography.headlineSmall)
                 LinearProgressIndicator(progress={count.toFloat()/t.samples.size},modifier=Modifier.fillMaxWidth())
-                Text("原始预测 $checked · 落点偏差超过 1 px 或可见性变化 ${results.size}")
+                Text(localized(R.string.reanalysis_counts, checked, results.size))
                 failure?.let{Text(it,color=MaterialTheme.colorScheme.error)}
             }
         }
         itemsIndexed(results){i,difference->
             SegmentedListItem(shapes=fixedShapes(i,results.size),colors=groupColors(),trailingContent={Text(
-                difference.error?.let{"%.2f px".format(it)} ?: "可见性变化")},
+                difference.error?.let{"%.2f px".format(it)} ?: localized(R.string.visibility_changed))},
                 onClick={open(Route(Page.Playback,t.dir.name,difference.id))}){Text(clock(difference.us))}
         }
     }

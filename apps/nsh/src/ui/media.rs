@@ -39,7 +39,10 @@ pub fn canvas(ui: Ui) -> impl IntoElement {
                     .items_center()
                     .gap_3()
                     .child(glyph(Icon::Image, 32., || theme().input))
-                    .child(text("等待画面").text_color(|| theme().muted_foreground.dark))
+                    .child(
+                        text(i18n::waiting_for_a_frame())
+                            .text_color(|| theme().muted_foreground.dark),
+                    )
                     .into_element()
             }
         }))
@@ -69,10 +72,10 @@ pub fn legend() -> View {
         .px_3()
         .py_2();
     for (color, caption) in [
-        (theme().chart_1, "轨迹"),
-        (theme().chart_2, "建议方向"),
-        (theme().chart_3, "等待平台"),
-        (theme().chart_4, "可松手"),
+        (theme().chart_1, i18n::trajectory()),
+        (theme().chart_2, i18n::aim_guidance()),
+        (theme().chart_3, i18n::waiting_for_platform()),
+        (theme().chart_4, i18n::release_now()),
     ] {
         list = list.child(
             view()
@@ -104,7 +107,7 @@ fn metric(name: &'static str, value: impl Fn() -> String + 'static) -> View {
         )
 }
 pub fn diagnostics(ui: Ui) -> impl IntoElement {
-    disclosure(Icon::Live, "识别结果", readings(ui))
+    disclosure(Icon::Live, i18n::detection(), readings(ui))
 }
 pub fn readings(ui: Ui) -> impl IntoElement {
     let ready = computed(move || ui.report.with(|r| r.width != 0));
@@ -129,7 +132,7 @@ pub fn readings(ui: Ui) -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(label("场景"))
+                        .child(label(i18n::scene()))
                         .child(
                             text(field(|r| r.title.clone()))
                                 .flex_1()
@@ -139,25 +142,25 @@ pub fn readings(ui: Ui) -> impl IntoElement {
                                 .text_color(|| theme().primary),
                         ),
                 )
-                .child(metric("画面尺寸", move || {
+                .child(metric(i18n::frame_size(), move || {
                     ui.report.with(|r| format!("{} × {}", r.width, r.height))
                 }))
                 .child(metric(
-                    "分析耗时",
+                    i18n::analysis_time(),
                     field(|r| format!("{:.2} ms", r.micros as f64 / 1000.)),
                 ))
                 .child(rule())
                 .child(metric(
-                    "墙面 / 目标",
+                    i18n::walls_targets(),
                     field(|r| format!("{} / {}", r.edges, r.targets)),
                 ))
                 .child(metric(
-                    "瞄准角度",
+                    i18n::aim_angle(),
                     field(|r| r.heading.map_or_else(|| "—".into(), |n| format!("{n:.1}°"))),
                 ))
-                .child(metric("反射次数", field(|r| r.bounces.to_string())))
+                .child(metric(i18n::bounces(), field(|r| r.bounces.to_string())))
                 .child(metric(
-                    "剩余子弹",
+                    i18n::ammo_left(),
                     field(|r| r.ammo.map_or_else(|| "—".into(), |n| n.to_string())),
                 ))
         })
@@ -188,7 +191,9 @@ fn events(ui: Ui) -> impl IntoElement {
         if rows.is_empty() {
             return None;
         }
-        let mut list = card().gap_1().child(section(Icon::Clock, "附近事件"));
+        let mut list = card()
+            .gap_1()
+            .child(section(Icon::Clock, i18n::nearby_events()));
         for cue in rows {
             let pos = cue.index;
             let selected = move || ui.report.with(|r| r.position.0 == pos);
@@ -247,13 +252,13 @@ fn inspector(ui: Ui, id: Id, small: bool) -> impl IntoElement {
                         .gap_3()
                         .child(disclosure(
                             Icon::Layers,
-                            "画面标记",
+                            i18n::markers(),
                             settings::layer_fields(ui, id, model),
                         ))
                         .when(id == LAB || !dump.get(), |v| {
                             v.child(disclosure(
                                 Icon::Target,
-                                "瞄准策略",
+                                i18n::aim(),
                                 settings::prediction_fields(ui, id),
                             ))
                         })
@@ -271,7 +276,7 @@ fn model_rail(
 ) -> impl IntoElement {
     let pending = stored(None::<usize>);
     rail(
-        "回放帧",
+        i18n::replay_frame(),
         max,
         current,
         move |v| {
@@ -339,7 +344,7 @@ fn playback(ui: Ui, id: Id, compact_lab: bool) -> impl IntoElement {
         visible.get().then(|| {
             view().gap_1().child(timeline(ui, id)).child(
                 toolbar()
-                    .accessibility_label("播放控制")
+                    .accessibility_label(i18n::playback_controls())
                     .flex_row()
                     .items_center()
                     .gap_1()
@@ -347,7 +352,7 @@ fn playback(ui: Ui, id: Id, compact_lab: bool) -> impl IntoElement {
                         ui.session(id).filter(|s| s.can_seek).map(|_| {
                             icon_button(
                                 Icon::Reset,
-                                "回到起点",
+                                i18n::go_to_start(),
                                 || false,
                                 move || ui.send(Command::Seek(id, 0)),
                             )
@@ -355,7 +360,7 @@ fn playback(ui: Ui, id: Id, compact_lab: bool) -> impl IntoElement {
                     }))
                     .child(icon_button(
                         Icon::Previous,
-                        "上一帧",
+                        i18n::previous_frame(),
                         move || !ui.session(id).is_some_and(|s| s.can_rewind),
                         move || ui.send(Command::Step(id, -1)),
                     ))
@@ -363,14 +368,14 @@ fn playback(ui: Ui, id: Id, compact_lab: bool) -> impl IntoElement {
                         let playing = ui.session(id).is_some_and(|s| s.playing);
                         icon_button(
                             if playing { Icon::Pause } else { Icon::Start },
-                            if playing { "暂停" } else { "播放" },
+                            if playing { i18n::pause() } else { i18n::play() },
                             move || !playing && !ui.session(id).is_some_and(|s| s.can_step),
                             move || ui.send(Command::Play(id, !playing)),
                         )
                     }))
                     .child(icon_button(
                         Icon::Next,
-                        "下一帧",
+                        i18n::next_frame(),
                         move || !ui.session(id).is_some_and(|s| s.can_step),
                         move || ui.send(Command::Step(id, 1)),
                     ))
@@ -393,9 +398,9 @@ fn samples(ui: Ui) -> impl IntoElement {
         let rows = lastwar::event_ricochet::laboratory::COURSES
             .iter()
             .enumerate()
-            .map(|(i, &(_, name))| (i as Id, name.to_owned()))
+            .map(|(i, &(key, name))| (i as Id, i18n::course(key, name).to_owned()))
             .collect();
-        select_target("实验室关卡", ui.sample.get() as Id, rows, move |id| {
+        select_target(i18n::lab_level(), ui.sample.get() as Id, rows, move |id| {
             ui.load_sample(id as usize)
         })
     })
@@ -410,7 +415,7 @@ fn empty(ui: Ui) -> impl IntoElement {
         .child(glyph(Icon::Open, 56., || theme().primary))
         .child(action(
             Icon::Open,
-            "打开文件",
+            i18n::open_file(),
             true,
             || false,
             move || ui.pick(),
@@ -440,7 +445,7 @@ fn models(ui: Ui, lab: bool, small: bool) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(title(if lab { "实验室" } else { "回放" }))
+                .child(title(if lab { i18n::lab() } else { i18n::replay() }))
                 .when(lab, |v| {
                     v.child(view().flex_1().max_w(px(246.)).child(samples(ui)))
                 })
@@ -462,14 +467,14 @@ fn models(ui: Ui, lab: bool, small: bool) -> impl IntoElement {
                             .when(!lab, |v| {
                                 v.child(icon_button(
                                     Icon::Open,
-                                    "打开文件",
+                                    i18n::open_file(),
                                     || false,
                                     move || ui.pick(),
                                 ))
                             })
                             .child(icon_button(
                                 Icon::Save,
-                                "导出当前分析帧",
+                                i18n::export_current_frame(),
                                 move || !ui.session(id).is_some_and(|s| s.can_export),
                                 move || ui.export(id),
                             ))
@@ -479,9 +484,9 @@ fn models(ui: Ui, lab: bool, small: bool) -> impl IntoElement {
                                     icon_button(
                                         if open { Icon::Image } else { Icon::Layers },
                                         if open {
-                                            "查看画面"
+                                            i18n::view_frame()
                                         } else {
-                                            "查看分析与图层"
+                                            i18n::analysis_and_layers()
                                         },
                                         || false,
                                         move || inspector_open.set(!open),
@@ -491,7 +496,7 @@ fn models(ui: Ui, lab: bool, small: bool) -> impl IntoElement {
                             .when(!lab, |v| {
                                 v.child(icon_button(
                                     Icon::Close,
-                                    "关闭文件",
+                                    i18n::close_file(),
                                     || false,
                                     move || ui.send(Command::Stop(id)),
                                 ))

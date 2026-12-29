@@ -79,8 +79,7 @@ fn stage(p: Player, clip: &Clip) -> impl IntoElement {
                     }
                     p.transport.update(|t| t.pause());
                     p.buffering.set(false);
-                    p.error
-                        .set(Some(format!("系统播放器无法打开此视频 · {message}")));
+                    p.error.set(Some(i18n::playback_failed(message)));
                 })
                 .w_full()
                 .h_full(),
@@ -126,7 +125,7 @@ fn controls(p: Player, small: bool) -> impl IntoElement {
                         return view().flex_1().child(rule()).into_element();
                     }
                     rail(
-                        "播放位置",
+                        i18n::position(),
                         move || (duration as f64 / 1000.).ceil(),
                         move || p.transport.get().us as f64 / 1000.,
                         move |ms| p.scrub(ms, false),
@@ -143,19 +142,19 @@ fn controls(p: Player, small: bool) -> impl IntoElement {
         )
         .child(
             toolbar()
-                .accessibility_label("视频播放控制")
+                .accessibility_label(i18n::video_controls())
                 .flex_row()
                 .items_center()
                 .gap_1()
                 .child(icon_button(
                     Icon::Reset,
-                    "回到起点",
+                    i18n::go_to_start(),
                     move || !can_play(),
                     move || p.seek(0),
                 ))
                 .child(icon_button(
                     Icon::Previous,
-                    "上一帧",
+                    i18n::previous_frame(),
                     move || !can_play() || p.position().is_none_or(|(i, _)| i == 0),
                     move || p.step(false),
                 ))
@@ -163,14 +162,14 @@ fn controls(p: Player, small: bool) -> impl IntoElement {
                     let play = running.get();
                     icon_button(
                         if play { Icon::Pause } else { Icon::Start },
-                        if play { "暂停" } else { "播放" },
+                        if play { i18n::pause() } else { i18n::play() },
                         move || !can_play(),
                         move || p.play(),
                     )
                 }))
                 .child(icon_button(
                     Icon::Next,
-                    "下一帧",
+                    i18n::next_frame(),
                     move || !can_play() || p.position().is_none_or(|(i, n)| i + 1 >= n),
                     move || p.step(true),
                 ))
@@ -178,17 +177,17 @@ fn controls(p: Player, small: bool) -> impl IntoElement {
                 .child(
                     text(move || {
                         if p.buffering.get() {
-                            return "缓冲中".to_owned();
+                            return i18n::buffering().to_owned();
                         }
                         if let Some((i, n)) = p.position() {
                             return if small {
-                                format!("第 {} 帧", i + 1)
+                                i18n::frame(i + 1)
                             } else {
-                                format!("第 {} / {} 帧", i + 1, n)
+                                i18n::frame_progress(i + 1, n)
                             };
                         }
                         if p.indexed.get() == Some(false) {
-                            "无帧索引".into()
+                            i18n::no_frame_index().into()
                         } else {
                             String::new()
                         }
@@ -200,7 +199,7 @@ fn controls(p: Player, small: bool) -> impl IntoElement {
                     let silent = muted();
                     icon_button(
                         if silent { Icon::Muted } else { Icon::Volume },
-                        if silent { "取消静音" } else { "静音" },
+                        if silent { i18n::unmute() } else { i18n::mute() },
                         || false,
                         move || p.muted.set(!silent),
                     )
@@ -220,7 +219,7 @@ fn inspector(ui: Ui, small: bool) -> impl IntoElement {
                 .pb_3()
                 .child(
                     card()
-                        .child(section(Icon::Replay, "视频"))
+                        .child(section(Icon::Replay, i18n::video()))
                         .child(
                             text(move || {
                                 let (w, h) = p.size.get();
@@ -234,20 +233,19 @@ fn inspector(ui: Ui, small: bool) -> impl IntoElement {
                             .text_color(|| theme().muted_foreground),
                         )
                         .child(radios(
-                            "播放速度",
+                            i18n::speed(),
                             ["¼×", "½×", "1×", "1.5×", "2×"],
                             move || p.rate.get(),
                             move |i| p.rate.set(i),
                         ))
                         .child(rule())
                         .child(toggle(
-                            "同步分析画面",
+                            i18n::sync_analysis(),
                             move || p.enabled.get(),
                             move |on| p.enable(ui, on),
                         ))
                         .child(dynamic(move || {
-                            (p.indexed.get() == Some(false))
-                                .then(|| label("安装 FFprobe 后可逐帧定位"))
+                            (p.indexed.get() == Some(false)).then(|| label(i18n::frame_step_hint()))
                         })),
                 )
                 .child(dynamic(move || {
@@ -257,12 +255,12 @@ fn inspector(ui: Ui, small: bool) -> impl IntoElement {
                             .child(diagnostics(ui))
                             .child(disclosure(
                                 Icon::Layers,
-                                "画面标记",
+                                i18n::markers(),
                                 settings::layer_fields(ui, REPLAY, false),
                             ))
                             .child(disclosure(
                                 Icon::Target,
-                                "瞄准策略",
+                                i18n::aim(),
                                 settings::prediction_fields(ui, REPLAY),
                             ))
                     })
@@ -290,7 +288,7 @@ pub(in crate::ui) fn workspace(ui: Ui, small: bool) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(title("回放"))
+                .child(title(i18n::replay()))
                 .child(
                     text(name)
                         .flex_1()
@@ -301,7 +299,7 @@ pub(in crate::ui) fn workspace(ui: Ui, small: bool) -> impl IntoElement {
                 )
                 .child(icon_button(
                     Icon::Open,
-                    "打开文件",
+                    i18n::open_file(),
                     || false,
                     move || {
                         p.pause();
@@ -310,7 +308,7 @@ pub(in crate::ui) fn workspace(ui: Ui, small: bool) -> impl IntoElement {
                 ))
                 .child(icon_button(
                     Icon::Save,
-                    "导出当前分析帧",
+                    i18n::export_current_frame(),
                     move || {
                         let t = p.transport.get();
                         p.error.with(Option::is_some)
@@ -328,9 +326,9 @@ pub(in crate::ui) fn workspace(ui: Ui, small: bool) -> impl IntoElement {
                         icon_button(
                             if opened { Icon::Image } else { Icon::Layers },
                             if opened {
-                                "查看画面"
+                                i18n::view_frame()
                             } else {
-                                "查看播放选项与图层"
+                                i18n::playback_options_and_layers()
                             },
                             || false,
                             move || panel.set(!opened),
@@ -339,7 +337,7 @@ pub(in crate::ui) fn workspace(ui: Ui, small: bool) -> impl IntoElement {
                 })
                 .child(icon_button(
                     Icon::Close,
-                    "关闭视频",
+                    i18n::close_video(),
                     || false,
                     move || p.close(ui),
                 )),
