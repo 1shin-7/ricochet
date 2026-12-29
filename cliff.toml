@@ -4,11 +4,11 @@ body = """
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | striptags | trim }}
 {% for commit in commits %}
-- {% if commit.breaking %}**不兼容变更** {% endif %}{{ commit.message | trim }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/1shin-7/ricochet/commit/{{ commit.id }}))\
+- {% if commit.breaking %}**Breaking change** {% endif %}{{ commit.message | trim }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/1shin-7/ricochet/commit/{{ commit.id }}))\
 {% endfor %}
 {% endfor %}
 {% if previous.version and version %}
-[完整变更](https://github.com/1shin-7/ricochet/compare/{{ previous.version }}...{{ version }})
+[Full changelog](https://github.com/1shin-7/ricochet/compare/{{ previous.version }}...{{ version }})
 {% endif %}
 """
 trim = true
@@ -21,13 +21,19 @@ split_commits = false
 tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'
 sort_commits = "oldest"
 protect_breaking_commits = true
+# English summaries for commits published before the English title convention.
+commit_preprocessors = [
+  { pattern = '统一 Android、Windows 和 macOS 的弹道预测、移动平台松手提示与回放分析', replace = "Share trajectory prediction, timing guidance and replay analysis across Android, Windows and macOS" },
+  { pattern = '将 Android 启动图标同步至 NSH 界面与桌面应用包', replace = "Use the Android launcher icon in the NSH interface and desktop packages" },
+  { pattern = '复用三端构建并按版本标签生成发布说明与签名附件', replace = "Reuse builds across platforms and generate release notes and signed packages from version tags" },
+]
 commit_parsers = [
-  { message = "^feat", group = "<!-- 01 -->新功能" },
-  { message = "^fix", group = "<!-- 02 -->修复" },
-  { message = "^perf", group = "<!-- 03 -->性能" },
-  { message = "^revert", group = "<!-- 04 -->回退" },
-  { message = "^docs", group = "<!-- 05 -->文档" },
-  { message = "^(build|ci|refactor|chore|style|test)", group = "<!-- 06 -->工程维护" },
+  { message = "^feat", group = "<!-- 01 -->Features" },
+  { message = "^fix", group = "<!-- 02 -->Fixes" },
+  { message = "^perf", group = "<!-- 03 -->Performance" },
+  { message = "^revert", group = "<!-- 04 -->Reverts" },
+  { message = "^docs", group = "<!-- 05 -->Documentation" },
+  { message = "^(build|ci|refactor|chore|style|test)", group = "<!-- 06 -->Maintenance" },
   { message = "^Merge ", skip = true },
-  { message = ".*", group = "<!-- 07 -->其他变更" },
+  { message = ".*", group = "<!-- 07 -->Other changes" },
 ]
