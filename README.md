@@ -70,6 +70,14 @@ rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-andro
 ./apps/android/gradlew -p apps/android :app:assembleDebug
 ```
 
+### 构建与发布
+
+[Dev](.github/workflows/dev.yml) 在拉取请求、主分支和 `dev` 分支推送时构建 Windows EXE、macOS 通用 DMG 和 Android 调试版 APK，也可以手动运行。桌面界面、EXE 和应用包的图标均在构建时从 [Android 启动图标](apps/android/app/src/main/res/mipmap-anydpi/ic_launcher.xml) 生成。
+
+发布前同步更新 `Cargo.toml` 的工作区版本和 Android 的 `versionName`，递增 `versionCode`。推送对应的 `vX.Y.Z` 标签后，[Release](.github/workflows/release.yml) 校验版本并复用三端构建，按 [git-cliff 规则](cliff.toml) 从上个正式标签生成变更说明。提交标题使用 Conventional Commits，例如 `fix(replay): 修正逐帧定位`。
+
+Android 发布签名使用仓库的 Actions secrets。将签名文件的 Base64 内容存入 `ANDROID_KEYSTORE_BASE64`，另设 `ANDROID_KEY_ALIAS`、`ANDROID_STORE_PASSWORD` 和 `ANDROID_KEY_PASSWORD`。四项均未配置时仅发布桌面附件，配置不全时停止发布。签名文件和密码请勿提交到仓库。
+
 ## Credits
 
 [Rust](https://www.rust-lang.org/) · [NSH](https://github.com/longbridge/nsh) · [Jetpack Compose](https://developer.android.com/compose) · [FFmpeg](https://ffmpeg.org/) · [git-cliff](https://git-cliff.org/) · [Socialify](https://socialify.git.ci/) · [Shields.io](https://shields.io/)

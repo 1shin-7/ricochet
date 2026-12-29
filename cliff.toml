@@ -1,0 +1,33 @@
+[changelog]
+header = ""
+body = """
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {% if commit.breaking %}**不兼容变更** {% endif %}{{ commit.message | trim }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/1shin-7/ricochet/commit/{{ commit.id }}))\
+{% endfor %}
+{% endfor %}
+{% if previous.version and version %}
+[完整变更](https://github.com/1shin-7/ricochet/compare/{{ previous.version }}...{{ version }})
+{% endif %}
+"""
+trim = true
+footer = ""
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+split_commits = false
+tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'
+sort_commits = "oldest"
+protect_breaking_commits = true
+commit_parsers = [
+  { message = "^feat", group = "<!-- 01 -->新功能" },
+  { message = "^fix", group = "<!-- 02 -->修复" },
+  { message = "^perf", group = "<!-- 03 -->性能" },
+  { message = "^revert", group = "<!-- 04 -->回退" },
+  { message = "^docs", group = "<!-- 05 -->文档" },
+  { message = "^(build|ci|refactor|chore|style|test)", group = "<!-- 06 -->工程维护" },
+  { message = "^Merge ", skip = true },
+  { message = ".*", group = "<!-- 07 -->其他变更" },
+]

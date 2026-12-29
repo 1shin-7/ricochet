@@ -39,7 +39,7 @@ Handler::<Self>::bind::<(deps::Write, deps::Config)>(
 
 [游戏装配](../../games/) 将场景类型映射到具体页面键。手写代码先调用 `schedule.register_scene::<SearchScene>(LayerId::Search)?`，再按依赖顺序调用 `mount`。宏在 `#[game(..., scenes(SearchScene = LayerId::Search))]` 注册场景，按字段顺序装配模块。`scene::<SearchScene>()` 返回该实例注册的页面键。场景类型、名称和页面键必须唯一，页面处理器引用的键必须已注册。
 
-搜索模块 声明 `requires(World)`，手写等价项为 `Requirement::of::<World>()`。依赖须按类型和标识同时匹配已装配模块。禁用依赖会同时暂停下游，恢复时保留下游各自的开关。每个实例有独立的开关、优先级和预算。
+搜索模块声明 `requires(World)`，手写等价项为 `Requirement::of::<World>()`。依赖须按类型和标识同时匹配已装配模块。禁用依赖会同时暂停下游，恢复时保留下游各自的开关。每个实例有独立的开关、优先级和预算。
 
 [Schedule](../runtime/src/behavior/schedule.rs) 先按调用方给定的事件顺序分发 `on`，再按每帧一次的规则运行 `when`。同类处理器依次比较模块、页面、处理器优先级，高值先执行。同级优先页面处理器，再按注册顺序执行。意图优先匹配可交互页面，返回 `Unsupported` 时继续寻找后备实现。`set_priority` 如导致同一页面及目标出现同级决策，会返回 `AmbiguousIntent` 并保留原顺序。
 
@@ -51,12 +51,12 @@ Handler::<Self>::bind::<(deps::Write, deps::Config)>(
 
 `TypedIntent<G, O>` 通过 `goal` 选择目标，通过 `output` 从最终确认观察生成业务结果。例如 `request_typed(OpenSearch, deadline_us)` 返回 [Receipt<SearchContent>](../runtime/src/feedback.rs)。相同目标共享请求 ID 和动作，已接纳的每个订阅各自取得一次结果。驱动容量分别限制排队目标数和未交付订阅数。`try_result` 在等待时返回 `None`，交付成功或失败一次后也返回 `None`。超时、取消、断连和确认观察缺少业务数据分别反映在结果中。
 
-离线模拟 记录观察顺序、配置、动作和类型化反馈。回放示例 读取标注图，用相同配置重新执行并比较结果。模拟执行器只保留动作记录和取消票据。
+离线模拟记录观察顺序、配置、动作和类型化反馈。回放示例读取标注图，用相同配置重新执行并比较结果。模拟执行器只保留动作记录和取消票据。
 
 ## 平台与高频分析
 
 [Host](../runtime/src/host.rs) 按槽位和代次隔离实例，回调通过租约检查绑定是否仍然有效。[平台窗口接口](../platform/src/window.rs) 分开进程发现、指定窗口捕获和位置查询。桌面前端位于 [apps/nsh](../../apps/nsh/src/application.rs)，Android 桥接位于 [apps/android/native](../../apps/android/native/src/lib.rs)。
 
-活动分析 直接调用 [geometry](../geometry/src/lib.rs) 和活动物理。实时射线不等待业务调度。每个[后台工作器](../runtime/src/jobs.rs) 保留一个待执行任务和一个结果，使用实例、版本和有效期筛除过期结果。
+活动分析直接调用 [geometry](../geometry/src/lib.rs) 和活动物理。实时射线不等待业务调度。每个[后台工作器](../runtime/src/jobs.rs) 保留一个待执行任务和一个结果，使用实例、版本和有效期筛除过期结果。
 
 [素材仓库](../vision/src/assets.rs) 按摘要和转换参数共享准备好的资源。[坐标映射](../layout/src/mapping.rs) 区分捕获、客户区、逻辑区域、棋盘、表面和输入空间。[场景解析](../runtime/src/scene.rs) 独立维护各层存在、可见、交互和内容状态。窗口大小、DPI 或方向变化后重新绑定映射。旧映射不得继续提交动作。
