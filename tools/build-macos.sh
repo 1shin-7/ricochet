@@ -8,8 +8,6 @@ if [[ "$(uname -s)" != Darwin ]]; then
 fi
 export MACOSX_DEPLOYMENT_TARGET=14.0
 targets=(x86_64-apple-darwin aarch64-apple-darwin)
-cargo build --locked --release --package ricochet --bin ricochet --target-dir target \
-    --target "${targets[0]}" --target "${targets[1]}"
 version=$(awk -F '"' '/^\[workspace.package\]/ {package=1} package && /^version *=/ {print $2; exit}' Cargo.toml)
 test -n "$version"
 mkdir -p dist
@@ -28,9 +26,13 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+export RICOCHET_ICONSET="$stage/Ricochet.iconset"
+cargo build --locked --release --package ricochet --bin ricochet --target-dir target \
+    --target "${targets[0]}" --target "${targets[1]}"
 app="$stage/volume/Ricochet.app"
 bin="$app/Contents/MacOS/Ricochet"
-mkdir -p "$app/Contents/MacOS" "$mount"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$mount"
+iconutil -c icns -o "$app/Contents/Resources/Ricochet.icns" "$RICOCHET_ICONSET"
 xcrun lipo -create "target/${targets[0]}/release/ricochet" \
     "target/${targets[1]}/release/ricochet" -output "$bin"
 chmod 755 "$bin"
@@ -42,6 +44,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>Ricochet</string>
+  <key>CFBundleIconFile</key><string>Ricochet.icns</string>
   <key>CFBundleIdentifier</key><string>dev.ricochet.studio</string>
   <key>CFBundleName</key><string>Ricochet</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -65,6 +68,7 @@ hdiutil verify -quiet "$stage/$image"
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$stage/$image"
 mounted=1
 codesign --verify --strict --all-architectures "$mount/Ricochet.app"
+test -s "$mount/Ricochet.app/Contents/Resources/Ricochet.icns"
 xcrun lipo "$mount/Ricochet.app/Contents/MacOS/Ricochet" -archs
 [[ $(readlink "$mount/Applications") == /Applications ]]
 detach

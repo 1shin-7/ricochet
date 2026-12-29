@@ -1,6 +1,6 @@
 //! All animation is presentation-only. The compositor advances these paths
 //! independently of the capture clock and video timeline.
-use super::controls::Icon;
+use super::controls::{Icon, app_icon};
 use nsh_base::theme;
 use nsh_core::{
     canvas::{LineCap, LineJoin},
@@ -101,20 +101,7 @@ pub fn reticle(live: bool) -> View {
                 .when(live, |v| {
                     v.child(view().size_2p5().rounded_full().bg(|| theme().primary))
                 })
-                .when(!live, |v| {
-                    v.child(
-                        canvas(move || {
-                            Painter::new()
-                                .scale(size / 24., size / 24.)
-                                .stroke_color(nsh_core::element::color(theme().foreground))
-                                .line_width(1.05)
-                                .line_cap(LineCap::Round)
-                                .line_join(LineJoin::Round)
-                                .stroke_svg("M5 16L10 7L14 16L19 7M15 7H19V11")
-                        })
-                        .size(px(size)),
-                    )
-                }),
+                .when(!live, |v| v.child(app_icon(46.))),
         );
     if reduce_motion() {
         return region;

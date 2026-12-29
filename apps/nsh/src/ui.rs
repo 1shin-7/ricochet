@@ -138,7 +138,7 @@ fn navigation(ui: Ui, small: bool) -> impl IntoElement {
                 .py_2()
                 .when(small, |v| v.justify_center())
                 .when(!small, |v| v.pl_2())
-                .child(glyph(Icon::Logo, 26., || theme().primary))
+                .child(app_icon(28.))
                 .when(!small, |v| {
                     v.child(
                         text("Ricochet")

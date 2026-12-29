@@ -13,7 +13,6 @@ use ricochet::application::Id;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
-    Logo,
     Live,
     Lab,
     Replay,
@@ -44,7 +43,6 @@ impl Icon {
     // The longest contour controls how far the dashed stroke travels.
     pub(super) fn stroke(self) -> (&'static str, f32) {
         match self {
-            Self::Logo => ("M3 19 10 5l6 14 5-12M16 7h5v5", 45.),
             Self::Live => (
                 "M19.5 12A7.5 7.5 0 1 1 4.5 12A7.5 7.5 0 1 1 19.5 12M12 2v5m0 10v5M2 12h5m10 0h5",
                 49.,
@@ -109,6 +107,11 @@ impl Icon {
         )
     }
 }
+pub fn app_icon(size: f32) -> impl IntoElement {
+    const MARK: &str = include_str!(concat!(env!("OUT_DIR"), "/launcher.svg"));
+    image(ImageSrc::svg_markup(MARK)).size(px(size))
+}
+
 pub fn glyph(
     icon: Icon,
     size: f32,
@@ -592,9 +595,9 @@ mod tests {
     #[test]
     fn vector_assets_decode_with_visible_strokes() {
         for icon in [
-            Logo, Live, Lab, Replay, Settings, Refresh, Start, Pause, Stop, Previous, Next, Open,
-            Save, Chevron, Compact, Expand, Target, Clock, Image, Panel, Layers, Reset, Close,
-            Back, Volume, Muted,
+            Live, Lab, Replay, Settings, Refresh, Start, Pause, Stop, Previous, Next, Open, Save,
+            Chevron, Compact, Expand, Target, Clock, Image, Panel, Layers, Reset, Close, Back,
+            Volume, Muted,
         ] {
             let mask = nsh_core::svg::rasterize(icon.markup().as_bytes(), 18).unwrap();
             let ink = mask
